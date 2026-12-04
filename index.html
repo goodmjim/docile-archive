@@ -285,6 +285,9 @@ tbody tr.highlight td{background:var(--gold-dim)}
 .mu-team{flex:1;min-width:0}
 .mu-team.r{text-align:right}
 .mu-tname{font-size:0.8rem;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.po-tag{display:inline-block;font-size:0.6rem;font-family:var(--font-mono);letter-spacing:0.08em;text-transform:uppercase;color:var(--teal);border:1px solid rgba(42,157,143,0.5);border-radius:4px;padding:0 5px;margin-left:6px;vertical-align:middle}
+.mu-card.po-game{border-color:rgba(42,157,143,0.5);box-shadow:inset 3px 0 0 var(--teal)}
+tr.po-row td:first-child{box-shadow:inset 3px 0 0 var(--teal)}
 .mu-head{font-size:0.68rem;color:var(--text3);margin-bottom:0.5rem}
 .mu-matchup{display:flex;align-items:center;gap:8px;justify-content:space-between}
 .mu-side{flex:1;text-align:center}
@@ -949,7 +952,7 @@ tbody tr.highlight td{background:var(--gold-dim)}
     <div class="panel" id="panel-playoffscoring">
       <div class="sh"><h2>Playoff Player Scoring</h2><span class="sh-sub">Championship bracket only · 2019–present</span></div>
       <div style="font-size:0.75rem;color:var(--text3);background:var(--surface2);border:0.5px solid var(--border);border-radius:var(--radius);padding:8px 12px;margin-bottom:1rem">
-        Only includes games from the championship bracket (round 1, semis, and finals). Consolation bracket and bye weeks excluded.
+        Only counts games a team actually played on the path to the Docile Cup (first round, semifinals, final). Excluded: bye weeks, eliminated teams, 3rd/5th-place games and the loser's bracket. Use the audit table below to check every counted game.
       </div>
       <div style="margin-bottom:0.5rem">
         <div style="font-size:0.7rem;color:var(--text3);text-transform:uppercase;letter-spacing:0.08em;margin-bottom:6px">Season</div>
@@ -979,6 +982,14 @@ tbody tr.highlight td{background:var(--gold-dim)}
         </tr></thead>
         <tbody id="ps-body"></tbody>
       </table></div>
+      <div style="margin-top:1.5rem">
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <button class="yr-chip" id="po-audit-btn" onclick="togglePlayoffAudit()">Audit: games counted ▾</button>
+          <button class="yr-chip" onclick="downloadPlayoffAudit()">Download CSV</button>
+          <span style="font-size:0.72rem;color:var(--text3)">Every team-week feeding playoff stats, plus anything expected or leaking.</span>
+        </div>
+        <div id="po-audit" style="display:none;margin-top:0.75rem"></div>
+      </div>
     </div>
 
     <!-- MATCHUPS -->
@@ -3146,6 +3157,10 @@ async function startLoad(){
         const playoffWks=getPlayoffWeeks(yr);
         const season=DB.seasons.find(s=>s.year===yr);
         if(season){
+          if(!PLAYOFF_RESULTS.some(p=>p.year===yr)){
+            try{const wb=await apiFetch(`/league/${lid}/winners_bracket`);season.winnersBracket=Array.isArray(wb)?wb:[];}
+            catch(e){season.winnersBracket=[];}
+          }
           await Promise.all(playoffWks.map(async wk=>{
             if(season.matchupsByWeek[wk])return; // already have it
             try{
@@ -3304,7 +3319,7 @@ async function loadSeason(year,lid){
         const isPlayoffWk=getPlayoffWeeks(parseInt(year)).includes(w);
         if(isPlayoffWk){
           // Only push if this team is in the championship bracket
-          const localSeason={year:parseInt(year),teams};
+          const localSeason={year:parseInt(year),teams,winnersBracket:Array.isArray(bracketData)?bracketData:[]};
           if(isChampBracketMatchup(parseInt(year),w,matchup.roster_id,localSeason)){
             DB.playoffStarters.push(entry);
           }
@@ -3318,7 +3333,7 @@ async function loadSeason(year,lid){
   // Attach seeds to teams
   teams.forEach(t=>{if(seedMap[t.rosterId])t.seed=seedMap[t.rosterId];});
 
-  DB.seasons.push({year:parseInt(year),lid,league,teams,myRosterId,matchupsByWeek,scoring,projByWeek,seedMap});
+  DB.seasons.push({year:parseInt(year),lid,league,teams,myRosterId,matchupsByWeek,scoring,projByWeek,seedMap,winnersBracket:Array.isArray(bracketData)?bracketData:[]});
 }
 
 function calcPoints(stats,scoring){
@@ -4293,21 +4308,105 @@ function getChampBracketManagers(year){
 
 // Is a given matchup (year, week, rosterId) part of the championship bracket?
 // Returns true for regular season weeks, and for playoff weeks only if the team was in the champ bracket
-function isChampBracketMatchup(year, week, rosterId, season){
-  const playoffWks=getPlayoffWeeks(year);
-  if(!playoffWks.includes(week))return true; // regular season — always include
-  const champMgrs=getChampBracketManagers(year);
-  if(!champMgrs.size)return true; // no bracket data — include by default
-  const team=season?.teams.find(t=>String(t.rosterId)===String(rosterId));
-  if(!team)return false;
-  // For round 1 week: only teams that actually played (not byes)
-  if(week===playoffWks[0]){
-    const pr=PLAYOFF_RESULTS.find(p=>p.year===year);
-    const r1Games=pr?.rounds.find(r=>r.round==='Round 1')?.games||[];
-    const r1Mgrs=new Set(r1Games.flatMap(g=>[g.w,g.l]));
-    return r1Mgrs.has(team.managerKey);
+function playoffRoundIdx(year,week){return getPlayoffWeeks(year).indexOf(week);}
+function isPlayoffWeek(year,week){return playoffRoundIdx(year,week)>=0;}
+function playoffRoundLabel(year,week){
+  const i=playoffRoundIdx(year,week);if(i<0)return'';
+  const pr=PLAYOFF_RESULTS.find(p=>p.year===year);
+  return pr?.rounds[i]?.round||['Round 1','Semis','Docile Cup'][i]||'Playoffs';
+}
+// Roster ids playing in a Sleeper winners-bracket match. Sleeper fills t1/t2 as rounds resolve;
+// until then the slot is described by t1_from/t2_from ({w:matchId} or {l:matchId}).
+function bracketMatchRosters(m,wb){
+  const resolve=(t,from)=>{
+    if(t!=null)return String(t);
+    if(from){
+      const key=from.w!=null?'w':'l',src=wb.find(x=>x.r<m.r&&x.m===from[key]);
+      if(src&&src[key]!=null)return String(src[key]);
+    }
+    return null;
+  };
+  return[resolve(m.t1,m.t1_from),resolve(m.t2,m.t2_from)].filter(Boolean);
+}
+// Did this roster play a real championship-bracket game in this playoff week?
+// Excludes: bye teams (no game), eliminated teams, loser's-bracket games, 3rd-place (p:3) and 5th-place (p:5) games.
+function isPlayoffParticipant(year,week,rosterId,season){
+  const idx=playoffRoundIdx(year,week);
+  if(idx<0)return false;
+  const pr=PLAYOFF_RESULTS.find(p=>p.year===year);
+  if(pr){ // verified hardcoded results (manager names)
+    const team=season?.teams?.find(t=>String(t.rosterId)===String(rosterId));
+    const rd=pr.rounds[idx];
+    return !!(team&&rd&&rd.games.some(g=>g.w===team.managerKey||g.l===team.managerKey));
   }
-  return champMgrs.has(team.managerKey);
+  const wb=season?.winnersBracket; // live Sleeper bracket (seasons not yet hardcoded, e.g. 2026)
+  if(!Array.isArray(wb)||!wb.length)return false;
+  return wb.some(m=>m.r===idx+1&&(m.p==null||m.p===1)&&bracketMatchRosters(m,wb).includes(String(rosterId)));
+}
+// Regular season: always true. Playoff weeks: only teams in a real Docile Cup bracket game that week.
+function isChampBracketMatchup(year, week, rosterId, season){
+  if(!isPlayoffWeek(year,week))return true;
+  return isPlayoffParticipant(year,week,rosterId,season);
+}
+
+
+// ── Playoff audit: every team-week counted for player stats ─────────────
+function buildPlayoffAuditRows(){
+  const rows=[];
+  DB.seasons.filter(s=>s.year>=2019).sort((a,b)=>a.year-b.year).forEach(season=>{
+    const yr=season.year;
+    getPlayoffWeeks(yr).forEach(wk=>{
+      const mus=season.matchupsByWeek?.[wk]||[];
+      const byId={};mus.forEach(m=>{(byId[m.matchup_id]=byId[m.matchup_id]||[]).push(m);});
+      const counted={};
+      DB.playoffStarters.filter(x=>x.year===yr&&x.week===wk).forEach(x=>{
+        const k=String(x.teamRosterId),c=counted[k]||(counted[k]={n:0,pts:0});c.n++;c.pts+=(x.points||0);
+      });
+      const expected=season.teams.filter(t=>isPlayoffParticipant(yr,wk,t.rosterId,season));
+      const expIds=new Set(expected.map(t=>String(t.rosterId)));
+      const emit=(t,status)=>{
+        const mu=mus.find(m=>String(m.roster_id)===String(t.rosterId));
+        const opp=mu&&mu.matchup_id!=null?(byId[mu.matchup_id]||[]).find(m=>m!==mu):null;
+        const oppT=opp?season.teams.find(x=>String(x.rosterId)===String(opp.roster_id)):null;
+        const c=counted[String(t.rosterId)]||{n:0,pts:0};
+        rows.push({year:yr,week:wk,round:playoffRoundLabel(yr,wk),mgr:t.managerKey,opp:oppT?.managerKey||'',
+          score:mu?`${(mu.points||0).toFixed(2)} – ${opp?(opp.points||0).toFixed(2):'—'}`:'',
+          starters:c.n,starterPts:c.pts,status});
+      };
+      expected.forEach(t=>{
+        const c=counted[String(t.rosterId)];
+        emit(t,c&&c.n?'Counted':(mus.length?'Expected, no starter data':'Upcoming'));
+      });
+      season.teams.forEach(t=>{
+        if(!expIds.has(String(t.rosterId))&&counted[String(t.rosterId)]?.n)emit(t,'LEAK');
+      });
+    });
+  });
+  return rows;
+}
+function renderPlayoffAudit(){
+  const el=document.getElementById('po-audit');if(!el)return;
+  const rows=buildPlayoffAuditRows();
+  const leaks=rows.filter(r=>r.status==='LEAK').length;
+  const col=st=>st==='LEAK'?'var(--crimson)':st==='Counted'?'var(--teal)':'var(--text3)';
+  el.innerHTML=`<div style="font-size:0.78rem;margin-bottom:6px;color:${leaks?'var(--crimson)':'var(--teal)'}">${rows.length} team-weeks listed · ${leaks} leaking${leaks?'':' — nothing outside the bracket is counted'}</div>
+    <div class="tbl-wrap"><table><thead><tr><th>Year</th><th>Wk</th><th>Round</th><th>Manager</th><th>Opponent</th><th>Score</th><th>Starters</th><th>Starter pts</th><th>Status</th></tr></thead>
+    <tbody>${rows.map(r=>`<tr><td class="mono">${r.year}</td><td class="mono">${r.week}</td><td>${r.round}</td><td>${r.mgr}</td><td>${r.opp||'—'}</td><td class="mono">${r.score||'—'}</td><td class="mono">${r.starters}</td><td class="mono">${r.starterPts.toFixed(1)}</td><td style="color:${col(r.status)};font-weight:600">${r.status}</td></tr>`).join('')||'<tr><td colspan="9" class="empty">No playoff data yet.</td></tr>'}</tbody></table></div>`;
+}
+function togglePlayoffAudit(){
+  const el=document.getElementById('po-audit');if(!el)return;
+  const open=el.style.display==='none';
+  el.style.display=open?'block':'none';
+  if(open)renderPlayoffAudit();
+}
+function downloadPlayoffAudit(){
+  const rows=buildPlayoffAuditRows();
+  const esc=v=>`"${String(v).replace(/"/g,'""')}"`;
+  const csv=['Year,Week,Round,Manager,Opponent,Score,Starters,StarterPts,Status',
+    ...rows.map(r=>[r.year,r.week,r.round,r.mgr,r.opp,r.score,r.starters,r.starterPts.toFixed(1),r.status].map(esc).join(','))].join('\n');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download='docile-playoff-audit.csv';document.body.appendChild(a);a.click();a.remove();
 }
 
 function sortPlayoffScoring(col){
@@ -4395,35 +4494,19 @@ function renderPlayoffScoring(){
     });
   });
 
-  // Build set of all playoff starts in championship bracket
+  // Playoff starts that count: only teams in a real bracket game that week (see isPlayoffParticipant)
   const playoffStarts=[];
   years.forEach(yr=>{
     if(!psActiveYrs.has('ALL')&&!psActiveYrs.has(yr))return;
-    const weeks=getPlayoffWeeks(yr);
-    const champMgrs=getChampBracketManagers(yr);
     const season=DB.seasons.find(s=>s.year===yr);
-
     if(!season)return;
-
-    const champRosterIds=new Set(
-      season.teams.filter(t=>champMgrs.has(t.managerKey)).map(t=>String(t.rosterId))
-    );
-
-
-    const pr=PLAYOFF_RESULTS.find(p=>p.year===yr);
-    const r1Games=pr?.rounds.find(r=>r.round==='Round 1')?.games||[];
-    const r1Mgrs=new Set([...r1Games.flatMap(g=>[g.w,g.l])]);
-    const r1RosterIds=new Set(
-      season.teams.filter(t=>r1Mgrs.has(t.managerKey)).map(t=>String(t.rosterId))
-    );
-
-    weeks.forEach((wk,idx)=>{
-      const validIds=idx===0?r1RosterIds:champRosterIds;
-      const found=DB.playoffStarters.filter(s=>s.year===yr&&s.week===wk&&validIds.has(String(s.teamRosterId)));
-      found.forEach(s=>{
-        const mgr=s.managerKey||rosterToMgr[`${yr}|${s.teamRosterId}`]||null;
-        playoffStarts.push({...s,managerKey:mgr,round:idx===0?'R1':idx===1?'Semi':'Final'});
-      });
+    getPlayoffWeeks(yr).forEach((wk,idx)=>{
+      DB.playoffStarters
+        .filter(s=>s.year===yr&&s.week===wk&&isChampBracketMatchup(yr,wk,s.teamRosterId,season))
+        .forEach(s=>{
+          const mgr=s.managerKey||rosterToMgr[`${yr}|${s.teamRosterId}`]||null;
+          playoffStarts.push({...s,managerKey:mgr,round:idx===0?'R1':idx===1?'Semi':'Final'});
+        });
     });
   });
 
@@ -4730,7 +4813,7 @@ function renderMatchups(){
         const tB=s.teams.find(t=>t.rosterId===b.roster_id);
         const labelA=tA?.managerKey||'?',labelB=tB?.managerKey||'?';
         const hasMe=a.roster_id===s.myRosterId||b.roster_id===s.myRosterId;
-        cards.push({year:s.year,week:weekNum,t1:labelA,s1:a.points||0,t2:labelB,s2:b.points||0,tie:false,hasMe});
+        cards.push({year:s.year,week:weekNum,t1:labelA,s1:a.points||0,t2:labelB,s2:b.points||0,tie:false,hasMe,po:isPlayoffWeek(s.year,weekNum)});
       });
     });
   });
@@ -4748,8 +4831,8 @@ function renderMatchups(){
     const bWin=c.tie?false:c.s2>c.s1;
     const labelA=c.t1,labelB=c.t2;
     const isEspn=c.year<=2018;
-    return`<div class="mu-card${c.hasMe?' me-game':''}">
-      <div class="mu-head">${c.year} · Week ${c.week}${c.tie?' · <span style="color:var(--gold)">TIE</span>':''}</div>
+    return`<div class="mu-card${c.hasMe?' me-game':''}${c.po?' po-game':''}">
+      <div class="mu-head">${c.year} · Week ${c.week}${c.po?`<span class="po-tag">${playoffRoundLabel(c.year,c.week)}</span>`:''}${c.tie?' · <span style="color:var(--gold)">TIE</span>':''}</div>
       <div class="mu-matchup">
         <div class="mu-side${aWin?' winner':''}">
           <div class="mu-name">${labelA}</div>
@@ -5317,7 +5400,7 @@ function renderH2H(){
         const pt1=isT1A?a.points||0:b.points||0;
         const pt2=isT2A?a.points||0:b.points||0;
         if(pt1>pt2)t1w++;else if(pt2>pt1)t2w++;else ties++;
-        gameRows.push({year:s.year,week:weekNum,pt1,pt2,winner:pt1>pt2?t1:pt2>pt1?t2:'Tie'});
+        gameRows.push({year:s.year,week:weekNum,pt1,pt2,winner:pt1>pt2?t1:pt2>pt1?t2:'Tie',po:isPlayoffWeek(s.year,weekNum)});
       });
     });
   });
@@ -5335,8 +5418,8 @@ function renderH2H(){
     </div>
     ${gameRows.length?`<div class="tbl-wrap"><table>
       <thead><tr><th>Season</th><th>Week</th><th>${t1}</th><th>${t2}</th><th>Result</th></tr></thead>
-      <tbody>${gameRows.map(r=>`<tr>
-        <td class="mono">${r.year}</td><td class="mono">Wk ${r.week}</td>
+      <tbody>${gameRows.map(r=>`<tr class="${r.po?'po-row':''}">
+        <td class="mono">${r.year}</td><td class="mono">Wk ${r.week}${r.po?`<span class="po-tag">${playoffRoundLabel(r.year,r.week)}</span>`:''}</td>
         <td class="mono"><span${r.winner===t1?' style="color:var(--gold);font-weight:600"':''}>${r.pt1.toFixed(2)}</span></td>
         <td class="mono"><span${r.winner===t2?' style="color:var(--gold);font-weight:600"':''}>${r.pt2.toFixed(2)}</span></td>
         <td><span class="badge ${r.winner===t1?'badge-QB':r.winner===t2?'badge-RB':'badge-WR'}">${r.winner}</span></td>
@@ -7759,8 +7842,9 @@ function renderMyH2H(){
 
   // Build all-time H2H from both ESPN and Sleeper data
   const opponents={};
-  const addGame=(opp,myPts,oppPts,isTie)=>{
-    if(!opponents[opp])opponents[opp]={opp,w:0,l:0,t:0,games:[]};
+  const addGame=(opp,myPts,oppPts,isTie,isPo)=>{
+    if(!opponents[opp])opponents[opp]={opp,w:0,l:0,t:0,games:[],po:{w:0,l:0,t:0}};
+    if(isPo){if(isTie)opponents[opp].po.t++;else if(myPts>oppPts)opponents[opp].po.w++;else opponents[opp].po.l++;}
     opponents[opp].games.push({myPts,oppPts});
     if(isTie)opponents[opp].t++;
     else if(myPts>oppPts)opponents[opp].w++;
@@ -7795,7 +7879,7 @@ function renderMyH2H(){
         if(!oppKey)return;
         const myPts=myM.points||0,oppPts=oppM.points||0;
         const isTie=myPts===oppPts&&myPts>0;
-        addGame(oppKey,myPts,oppPts,isTie);
+        addGame(oppKey,myPts,oppPts,isTie,isPlayoffWeek(s.year,weekNum));
       });
     });
   });
@@ -7825,6 +7909,7 @@ function renderMyH2H(){
       <th class="sortable-th" onclick="sortMyH2H('pct')" id="mhth-pct">Win % <span class="sort-arrow"></span></th>
       <th class="sortable-th" onclick="sortMyH2H('myavg')" id="mhth-myavg">Avg scored <span class="sort-arrow"></span></th>
       <th class="sortable-th" onclick="sortMyH2H('oppavg')" id="mhth-oppavg">Avg allowed <span class="sort-arrow"></span></th>
+      <th title="Your record against this opponent in the playoffs (included in the totals)">Playoffs</th>
     </tr></thead>
     <tbody>${records.map(r=>{
       const g=r.w+r.l+r.t;
@@ -7839,6 +7924,7 @@ function renderMyH2H(){
         <td class="mono">${pct}%</td>
         <td class="mono">${myAvg.toFixed(1)}</td>
         <td class="mono">${oppAvg.toFixed(1)}</td>
+        <td class="mono" style="color:var(--teal)">${(r.po.w+r.po.l+r.po.t)?`${r.po.w}–${r.po.l}${r.po.t?'–'+r.po.t:''}`:'<span style="color:var(--text3)">—</span>'}</td>
       </tr>`;
     }).join('')}
     </tbody></table></div>`;
