@@ -981,6 +981,8 @@ tr.po-row td:first-child{box-shadow:inset 3px 0 0 var(--teal)}
           <th class="sortable-th" onclick="sortPlayoffScoring('starts')" id="psth-starts">Games <span class="sort-arrow"></span></th>
           <th class="sortable-th" onclick="sortPlayoffScoring('avg')" id="psth-avg">Avg <span class="sort-arrow"></span></th>
           <th class="sortable-th" onclick="sortPlayoffScoring('best')" id="psth-best">Best <span class="sort-arrow"></span></th>
+          <th class="sortable-th" onclick="sortPlayoffScoring('wins')" id="psth-wins" title="Team record in playoff games where this player was started">Team W–L <span class="sort-arrow"></span></th>
+          <th class="sortable-th" onclick="sortPlayoffScoring('winpct')" id="psth-winpct" title="Team win % in playoff games where this player was started">Win % <span class="sort-arrow"></span></th>
           <th>Manager(s)</th>
           <th>vs prev wk</th>
         </tr></thead>
@@ -4549,7 +4551,8 @@ function renderPlayoffScoring(){
   // Aggregate by player
   const agg={};
   capped.forEach(s=>{
-    if(!agg[s.pid])agg[s.pid]={pid:s.pid,starts:0,total:0,best:0,mgrs:new Set()};
+    if(!agg[s.pid])agg[s.pid]={pid:s.pid,starts:0,total:0,best:0,w:0,l:0,t:0,mgrs:new Set()};
+    {const r=starterResult(s);if(r==='W')agg[s.pid].w++;else if(r==='L')agg[s.pid].l++;else if(r==='T')agg[s.pid].t++;}
     agg[s.pid].starts++;
     agg[s.pid].total+=(s.points||0);
     if((s.points||0)>agg[s.pid].best)agg[s.pid].best=s.points||0;
@@ -4563,7 +4566,8 @@ function renderPlayoffScoring(){
     const name=m?`${m.first_name} ${m.last_name}`:'PID:'+p.pid;
     const pos=m?.fantasy_positions?.[0]||m?.position||'?';
     const posKey=pos==='DST'?'DEF':pos;
-    return{...p,name,pos,posKey,avg:p.starts?p.total/p.starts:0};
+    const dec=p.w+p.l+p.t;
+    return{...p,name,pos,posKey,avg:p.starts?p.total/p.starts:0,dec,pct:dec?(p.w+p.t*0.5)/dec*100:null};
   });
 
   // Filters
@@ -4577,6 +4581,8 @@ function renderPlayoffScoring(){
     if(col==='starts')return(a.starts-b.starts)*dir;
     if(col==='avg')return(a.avg-b.avg)*dir;
     if(col==='best')return(a.best-b.best)*dir;
+    if(col==='wins')return(a.w-b.w||a.pct-b.pct)*dir;
+    if(col==='winpct')return((a.pct??-1)-(b.pct??-1)||a.dec-b.dec)*dir;
     return(a.total-b.total)*dir;
   });
 
@@ -4594,6 +4600,8 @@ function renderPlayoffScoring(){
     <td class="mono">${r.starts}</td>
     <td class="mono">${r.avg.toFixed(1)}</td>
     <td class="mono">${r.best.toFixed(1)}</td>
+    <td class="mono">${r.dec?`${r.w}–${r.l}${r.t?'–'+r.t:''}`:'—'}</td>
+    <td class="mono">${r.pct==null?'—':r.pct.toFixed(0)+'%'}</td>
     <td style="font-size:0.75rem;color:var(--text2)">${[...r.mgrs].join(', ')}</td>
     <td>${(()=>{
       if(!curRanks||!prevRanks)return'<span style="font-size:0.72rem;color:var(--text3);font-family:var(--font-mono)">—</span>';
@@ -4607,7 +4615,7 @@ function renderPlayoffScoring(){
       return dl>0?`<span style="font-size:0.78rem;color:var(--teal);font-family:var(--font-mono);font-weight:600">▲${dl}</span>`
                  :`<span style="font-size:0.78rem;color:var(--crimson);font-family:var(--font-mono);font-weight:600">▼${-dl}</span>`;
     })()}</td>
-  </tr>`).join('')||'<tr><td colspan="9" class="empty">No playoff data found for the selected filters.</td></tr>';
+  </tr>`).join('')||'<tr><td colspan="11" class="empty">No playoff data found for the selected filters.</td></tr>';
 
   // Pagination controls
   const pagCtrl=document.getElementById('ps-pagination');
@@ -5249,7 +5257,7 @@ function openPlayerModal(pid){
     ${playoffStarts>0?`<div class="modal-seasons">
       <div style="font-size:0.7rem;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:0.1em;margin-bottom:0.4rem;margin-top:0.75rem">Playoff breakdown <span style="font-weight:400;font-style:italic;color:var(--text3)">(championship bracket · tap to expand)</span></div>
       <div class="tbl-wrap" style="margin:0"><table style="min-width:unset">
-        <thead><tr><th>Season</th><th>Games</th><th>Total</th><th>Avg</th><th>Manager(s)</th></tr></thead>
+        <thead><tr><th>Season</th><th>Games</th><th>Total</th><th>Avg</th><th title="Team record in these playoff games">Team W–L</th><th>Manager(s)</th></tr></thead>
         <tbody>${Object.entries(byPlayoffSeason).sort((a,b)=>b[0]-a[0]).map(([yr,d])=>{
           const rowId=`pgl-${pid}-${yr}`;
           const pgames=DB.playoffStarters
@@ -5257,12 +5265,13 @@ function openPlayerModal(pid){
             .sort((a,b)=>a.week-b.week);
           const hasPGames=pgames.length>0;
           const playoffLogRow=hasPGames?`<tr id="${rowId}" style="display:none">
-            <td colspan="5" style="padding:0 8px 10px;background:var(--surface2)">
+            <td colspan="6" style="padding:0 8px 10px;background:var(--surface2)">
               <table style="width:100%;font-size:0.73rem;border-collapse:collapse">
                 <thead><tr style="color:var(--text3)">
                   <th style="text-align:left;padding:3px 6px">Wk</th>
                   <th style="text-align:left;padding:3px 6px">Round</th>
                   <th style="text-align:left;padding:3px 6px">Manager</th>
+                  <th style="text-align:center;padding:3px 6px">Team</th>
                   <th style="text-align:right;padding:3px 6px">Pts</th>
                 </tr></thead>
                 <tbody>${pgames.map(g=>{
@@ -5275,6 +5284,7 @@ function openPlayerModal(pid){
                     <td style="padding:3px 6px;color:var(--text3)">Wk ${g.week}</td>
                     <td style="padding:3px 6px;color:var(--teal);font-size:0.7rem">${round}</td>
                     <td style="padding:3px 6px">${mgr}</td>
+                    <td style="padding:3px 6px;text-align:center;font-family:var(--font-mono);font-weight:600;color:${{W:'var(--teal)',L:'var(--crimson)',T:'var(--text2)'}[starterResult(g)]||'var(--text3)'}">${starterResult(g)||'—'}</td>
                     <td style="padding:3px 6px;text-align:right;font-family:var(--font-mono);color:${isGood?'var(--teal)':isBad?'var(--crimson)':'var(--text)'};font-weight:${isGood?600:400}">${pts}</td>
                   </tr>`;
                 }).join('')}</tbody>
@@ -5286,6 +5296,7 @@ function openPlayerModal(pid){
             <td class="mono">${d.starts}</td>
             <td class="mono">${d.pts.toFixed(1)}</td>
             <td class="mono">${(d.pts/d.starts).toFixed(1)}</td>
+            <td class="mono">${wlRecord(pgames).txt}</td>
             <td style="font-size:0.75rem;color:var(--text2)">${[...d.managers].join(', ')}</td>
           </tr>${playoffLogRow}`;
         }).join('')}
