@@ -968,6 +968,9 @@ tr.po-row td:first-child{box-shadow:inset 3px 0 0 var(--teal)}
       </div>
       <div class="filters" style="margin-bottom:0.75rem;align-items:center">
         <input class="s-input" id="ps-search" placeholder="Search player…" oninput="resetAndRenderPlayoffScoring()">
+        <select class="f-sel" id="ps-week" onchange="resetAndRenderPlayoffScoring()" title="Show standings as of this playoff week — rank movement compares to the week before">
+          <option value="all">All weeks</option>
+        </select>
         <div id="ps-pagination" style="margin-left:auto"></div>
       </div>
       <div class="tbl-wrap"><table>
@@ -979,6 +982,7 @@ tr.po-row td:first-child{box-shadow:inset 3px 0 0 var(--teal)}
           <th class="sortable-th" onclick="sortPlayoffScoring('avg')" id="psth-avg">Avg <span class="sort-arrow"></span></th>
           <th class="sortable-th" onclick="sortPlayoffScoring('best')" id="psth-best">Best <span class="sort-arrow"></span></th>
           <th>Manager(s)</th>
+          <th>vs prev wk</th>
         </tr></thead>
         <tbody id="ps-body"></tbody>
       </table></div>
@@ -4510,11 +4514,41 @@ function renderPlayoffScoring(){
     });
   });
 
-  console.log(`[PlayoffScoring] ${playoffStarts.length} total playoff starts found across ${years.length} seasons`);
+  // Week picker: every playoff week with counted games (cap standings to that week)
+  const wkSelEl=document.getElementById('ps-week');
+  const availWks=[...new Set(playoffStarts.map(s=>`${s.year}|${s.week}`))]
+    .sort((x,y)=>{const[a1,a2]=x.split('|').map(Number),[b1,b2]=y.split('|').map(Number);return a1-b1||a2-b2;});
+  if(wkSelEl){
+    const sig=availWks.join(',');
+    if(wkSelEl.dataset.sig!==sig){
+      const prev=wkSelEl.value;
+      wkSelEl.innerHTML='<option value="all">All weeks</option>'+availWks.map(k=>{
+        const[y,w]=k.split('|').map(Number);
+        return`<option value="${k}">Wk ${w} ${y} · ${playoffRoundLabel(y,w)}</option>`;
+      }).join('');
+      wkSelEl.dataset.sig=sig;
+      wkSelEl.value=availWks.includes(prev)?prev:'all';
+    }
+  }
+  const psCap=wkSelEl?.value||'all';
+  let capped=playoffStarts;
+  if(psCap!=='all'){
+    const[capYr,capWk]=psCap.split('|').map(Number);
+    capped=playoffStarts.filter(s=>s.year<capYr||(s.year===capYr&&s.week<=capWk));
+  }
+  console.log(`[PlayoffScoring] ${capped.length} playoff starts counted across ${years.length} seasons`);
+
+  // Rank movement vs previous playoff week (same method as Player Scoring)
+  const {current:curRanks,prev:prevRanks,latestWeek}=buildWeeklyRanks(capped,psSort.col);
+  const debutMap={};
+  capped.forEach(s=>{
+    const d=debutMap[s.pid];
+    if(!d||s.year<d.year||(s.year===d.year&&s.week<d.week))debutMap[s.pid]={year:s.year,week:s.week};
+  });
 
   // Aggregate by player
   const agg={};
-  playoffStarts.forEach(s=>{
+  capped.forEach(s=>{
     if(!agg[s.pid])agg[s.pid]={pid:s.pid,starts:0,total:0,best:0,mgrs:new Set()};
     agg[s.pid].starts++;
     agg[s.pid].total+=(s.points||0);
@@ -4561,7 +4595,19 @@ function renderPlayoffScoring(){
     <td class="mono">${r.avg.toFixed(1)}</td>
     <td class="mono">${r.best.toFixed(1)}</td>
     <td style="font-size:0.75rem;color:var(--text2)">${[...r.mgrs].join(', ')}</td>
-  </tr>`).join('')||'<tr><td colspan="8" class="empty">No playoff data found for the selected filters.</td></tr>';
+    <td>${(()=>{
+      if(!curRanks||!prevRanks)return'<span style="font-size:0.72rem;color:var(--text3);font-family:var(--font-mono)">—</span>';
+      const d=debutMap[r.pid];
+      if(d&&latestWeek&&d.year===latestWeek.year&&d.week===latestWeek.week)
+        return'<span style="font-size:0.72rem;color:var(--teal);font-family:var(--font-mono);font-weight:600">NEW</span>';
+      const cr=curRanks[r.pid],pr=prevRanks[r.pid];
+      if(!cr||!pr)return'<span style="font-size:0.72rem;color:var(--text3);font-family:var(--font-mono)">—</span>';
+      const dl=pr-cr;
+      if(dl===0)return'<span style="font-size:0.72rem;color:var(--text3);font-family:var(--font-mono)">—</span>';
+      return dl>0?`<span style="font-size:0.78rem;color:var(--teal);font-family:var(--font-mono);font-weight:600">▲${dl}</span>`
+                 :`<span style="font-size:0.78rem;color:var(--crimson);font-family:var(--font-mono);font-weight:600">▼${-dl}</span>`;
+    })()}</td>
+  </tr>`).join('')||'<tr><td colspan="9" class="empty">No playoff data found for the selected filters.</td></tr>';
 
   // Pagination controls
   const pagCtrl=document.getElementById('ps-pagination');
@@ -5370,7 +5416,7 @@ function renderH2H(){
   const t2=document.getElementById('h2h-t2').value;
   const el=document.getElementById('h2h-content');
   if(t1===t2){el.innerHTML='<div class="empty">Select two different teams.</div>';return;}
-  let t1w=0,t2w=0,ties=0;const gameRows=[];
+  let t1w=0,t2w=0,ties=0,p1=0,p2=0,pT=0;const gameRows=[];
 
   // ESPN era
   ESPN_DATA.matchups.forEach(([yr,wk,w,sw,sl,l,tie])=>{
@@ -5400,21 +5446,25 @@ function renderH2H(){
         const pt1=isT1A?a.points||0:b.points||0;
         const pt2=isT2A?a.points||0:b.points||0;
         if(pt1>pt2)t1w++;else if(pt2>pt1)t2w++;else ties++;
+        if(isPlayoffWeek(s.year,weekNum)){if(pt1>pt2)p1++;else if(pt2>pt1)p2++;else pT++;}
         gameRows.push({year:s.year,week:weekNum,pt1,pt2,winner:pt1>pt2?t1:pt2>pt1?t2:'Tie',po:isPlayoffWeek(s.year,weekNum)});
       });
     });
   });
 
   gameRows.sort((a,b)=>b.year-a.year||b.week-a.week);
+  const rw1=t1w-p1,rw2=t2w-p2,rwT=ties-pT,rwG=rw1+rw2+rwT,poG=p1+p2+pT;
   el.innerHTML=`
     <div class="h2h-board">
       <div><div style="font-size:0.7rem;color:var(--text3);text-transform:uppercase;letter-spacing:0.1em;margin-bottom:4px">${t1}</div>
-        <div class="h2h-score${t1w>=t2w?' lead':''}">${t1w}</div>
-        <div style="font-size:0.7rem;color:var(--text3)">matchup wins</div></div>
-      <div class="h2h-div">${t1w+t2w+ties} games played${ties>0?` · ${ties} tie${ties!==1?'s':''}`:''}</div>
+        <div class="h2h-score${rw1>=rw2?' lead':''}">${rw1}</div>
+        <div style="font-size:0.7rem;color:var(--text3)">regular season wins</div>
+        <div style="margin-top:8px;font-size:0.8rem;font-family:var(--font-mono);color:${poG?'var(--teal)':'var(--text3)'}">${poG?`${p1} playoff win${p1!==1?'s':''}`:'no playoff games'}</div></div>
+      <div class="h2h-div">${rwG} regular season game${rwG!==1?'s':''}${rwT>0?` · ${rwT} tie${rwT!==1?'s':''}`:''}<br><span style="color:var(--teal)">${poG} playoff game${poG!==1?'s':''}${pT>0?` · ${pT} tie${pT!==1?'s':''}`:''}</span></div>
       <div><div style="font-size:0.7rem;color:var(--text3);text-transform:uppercase;letter-spacing:0.1em;margin-bottom:4px">${t2}</div>
-        <div class="h2h-score${t2w>t1w?' lead':''}">${t2w}</div>
-        <div style="font-size:0.7rem;color:var(--text3)">matchup wins</div></div>
+        <div class="h2h-score${rw2>rw1?' lead':''}">${rw2}</div>
+        <div style="font-size:0.7rem;color:var(--text3)">regular season wins</div>
+        <div style="margin-top:8px;font-size:0.8rem;font-family:var(--font-mono);color:${poG?'var(--teal)':'var(--text3)'}">${poG?`${p2} playoff win${p2!==1?'s':''}`:'no playoff games'}</div></div>
     </div>
     ${gameRows.length?`<div class="tbl-wrap"><table>
       <thead><tr><th>Season</th><th>Week</th><th>${t1}</th><th>${t2}</th><th>Result</th></tr></thead>
