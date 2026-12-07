@@ -718,6 +718,14 @@ tr.po-row td:first-child{box-shadow:inset 3px 0 0 var(--teal)}
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="6" cy="18" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="18" cy="14" r="2"/><path d="m6 16 6-8M12 8l6 4"/></svg>
         Player Graphs
       </button>
+      <button class="sb-item" onclick="switchTab('formations')" data-tab="formations">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="6" cy="6" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="9" cy="14" r="2"/><circle cx="15" cy="14" r="2"/><circle cx="12" cy="21" r="2"/></svg>
+        Formations
+      </button>
+      <button class="sb-item" onclick="switchTab('posscoring')" data-tab="posscoring">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+        Position Scoring
+      </button>
       <button class="sb-item" onclick="switchTab('compare')" data-tab="compare">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></svg>
         Player Compare
@@ -817,6 +825,33 @@ tr.po-row td:first-child{box-shadow:inset 3px 0 0 var(--teal)}
 
 
     <!-- PLAYER GRAPHS -->
+    <div class="panel" id="panel-formations">
+      <div class="sh"><h2>Formations</h2><span class="sh-sub">Lineups written QB-RB-WR-TE · the standard is 2-2-4-1</span></div>
+      <div id="fm-chips" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:0.6rem"></div>
+      <div class="filters" style="align-items:center;gap:18px;margin-bottom:0.9rem">
+        <label style="display:flex;align-items:center;gap:6px;font-size:0.8rem;color:var(--text2);cursor:pointer"><input type="checkbox" id="fm-po" onchange="fmTogglePo()" style="accent-color:var(--gold)"> Include playoffs</label>
+        <div style="display:flex;align-items:center;gap:8px"><span style="font-size:0.7rem;color:var(--text3);text-transform:uppercase;letter-spacing:0.08em">Min sample</span>
+          <input type="range" id="fm-min" min="1" max="30" step="1" value="1" oninput="fmMinChange()" style="width:130px;accent-color:var(--gold)">
+          <span id="fm-min-lbl" style="font-family:var(--font-mono);font-size:0.76rem;color:var(--gold);min-width:96px">All formations</span></div>
+      </div>
+      <div id="fm-body"></div>
+    </div>
+
+    <div class="panel" id="panel-posscoring">
+      <div class="sh"><h2>Position Scoring by Team</h2><span class="sh-sub">What every team gets out of every position</span></div>
+      <div id="psn-chips" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:0.6rem"></div>
+      <div class="filters" style="align-items:center;gap:18px;margin-bottom:0.9rem">
+        <label style="display:flex;align-items:center;gap:6px;font-size:0.8rem;color:var(--text2);cursor:pointer"><input type="checkbox" id="psn-po" onchange="psnTogglePo()" style="accent-color:var(--gold)"> Include playoffs</label>
+        <select class="f-sel" id="psn-metric" onchange="psnSetMetric(this.value)">
+          <option value="ppg">Team pts per game from position</option>
+          <option value="pps">Pts per start</option>
+          <option value="total">Total points</option>
+          <option value="share">Share of team scoring</option>
+        </select>
+      </div>
+      <div id="psn-body"></div>
+    </div>
+
     <div class="panel" id="panel-compare">
       <div class="sh"><h2>Player Compare</h2><span class="sh-sub">Pick any two players and see who wins each category</span></div>
       <div id="cmp-chips" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:0.9rem"></div>
@@ -3655,7 +3690,7 @@ function renderMetrics(){
 
   // Determine context from active tab
   const isMyTeam=['mylineup','myscoring','myh2h','mytrades','mydraft','myprobowl','mytimeline','mynfl'].includes(activeTab);
-  const isLeague=['timeline','standings','matchups','players','compare','h2h','playoffs','trades','awards','probowl','hof','potg','projections','draft','udfa'].includes(activeTab);
+  const isLeague=['timeline','standings','matchups','players','formations','posscoring','compare','h2h','playoffs','trades','awards','probowl','hof','potg','projections','draft','udfa'].includes(activeTab);
 
   // Team captain for current season (My Team pages only)
   let captainChip='';
@@ -6076,7 +6111,7 @@ function renderHof(){
 // ══════════════════════════════════════════════════════════════
 // NAVIGATION
 // ══════════════════════════════════════════════════════════════
-const TABS=['home','standings','matchups','players','playergraphs','compare','h2h','playoffs','playoffscoring','trades','awards',
+const TABS=['home','standings','matchups','players','playergraphs','formations','posscoring','compare','h2h','playoffs','playoffscoring','trades','awards',
   'probowl','hof','projections','potg','recap','search',
   'mylineup','myscoring','myh2h','mytrades','timeline',
   'draft','udfa','mydraft','myprobowl','mytimeline','mynfl','tutorial'];
@@ -6084,13 +6119,13 @@ const TABS=['home','standings','matchups','players','playergraphs','compare','h2
 const SECTIONS={
   home:['home','recap','tutorial'],
   myteam:['myscoring','mytimeline','myh2h','mydraft','mytrades','mylineup','myprobowl','mynfl'],
-  league:['players','playergraphs','compare','timeline','standings','h2h','draft','udfa','trades','hof','awards','potg','probowl','projections','playoffs','playoffscoring','matchups'],
+  league:['players','playergraphs','formations','posscoring','compare','timeline','standings','h2h','draft','udfa','trades','hof','awards','potg','probowl','projections','playoffs','playoffscoring','matchups'],
   search:['search']
 };
 const SECTION_LABELS={
   home:['Dashboard','Weekly Recap','Archive Tutorial'],
   myteam:['My Scoring','My Timeline','My H2H','My Draft','My Trades','All-Time Lineup','My Pro Bowlers','My NFL Breakdown'],
-  league:['Player Scoring','Player Graphs','Player Compare','Timeline','Standings','H2H','Draft','UDFA Auction','Trades','Hall of Fame','Awards','POTG','Pro Bowl','Projections','Playoffs','Playoff Scoring','Matchups'],
+  league:['Player Scoring','Player Graphs','Formations','Position Scoring','Player Compare','Timeline','Standings','H2H','Draft','UDFA Auction','Trades','Hall of Fame','Awards','POTG','Pro Bowl','Projections','Playoffs','Playoff Scoring','Matchups'],
   search:['Smart Search']
 };
 
@@ -6147,6 +6182,8 @@ function switchTab(name){
   if(name==='tutorial')renderTutorial();
   if(name==='playergraphs')renderPlayerGraphs();
   if(name==='compare')renderCompare();
+  if(name==='formations')renderFormations();
+  if(name==='posscoring')renderPosScoring();
   if(name==='draft')renderDraft();
   if(name==='awards'){renderAwards();}
   if(name==='playoffscoring')renderPlayoffScoring();
@@ -6196,6 +6233,261 @@ function wlRecord(list){
   list.forEach(s=>{const r=starterResult(s);if(r==='W')w++;else if(r==='L')l++;else if(r==='T')t++;});
   const n=w+l+t;
   return{w,l,t,n,pct:n?(w+t*0.5)/n*100:null,txt:n?`${w}–${l}${t?'–'+t:''}`:'—'};
+}
+
+
+// ══════════════════════════════════════════════════════════════
+// SHARED: team-week lineups (formations + position scoring)
+// ══════════════════════════════════════════════════════════════
+function posOfPid(pid){
+  const m=DB.playerMeta[pid];
+  let p=m?.fantasy_positions?.[0]||m?.position||'?';
+  if(p==='DST')p='DEF';
+  if(p==='FB')p='RB';
+  return p;
+}
+function pctRecord(w,l,t){const n=w+l+t;return n?(w+t*0.5)/n*100:null;}
+function lensChips(sel,fn){
+  const yrs=[...new Set(DB.allStarters.map(s=>s.year))].sort((a,b)=>b-a);
+  return ['all',...yrs].map(y=>{
+    const on=y==='all'?sel.size===0:sel.has(String(y));
+    return`<button class="yr-chip${on?' active':''}" onclick="${fn}('${y}')">${y==='all'?'All seasons':y}</button>`;
+  }).join('')+`<span style="font-size:0.72rem;color:var(--text3);align-self:center;margin-left:4px">tap several seasons to combine them</span>`;
+}
+function toggleSel(sel,v){
+  if(v==='all')sel.clear();
+  else{const k=String(v);if(sel.has(k))sel.delete(k);else sel.add(k);}
+}
+// Every team-week (one team's starting lineup in one week) in scope.
+function buildTeamWeeks(sel,includePo){
+  const ok=y=>sel.size===0||sel.has(String(y));
+  const mgrOf={};
+  DB.seasons.forEach(se=>se.teams.forEach(t=>{mgrOf[`${se.year}|${t.rosterId}`]=t.managerKey;}));
+  const map={};
+  const add=(s,po)=>{
+    if(!ok(s.year))return;
+    const k=`${s.year}|${s.week}|${s.teamRosterId}`;
+    const g=map[k]||(map[k]={year:s.year,week:s.week,rosterId:s.teamRosterId,po,starters:[],
+      mgr:s.managerKey||mgrOf[`${s.year}|${s.teamRosterId}`]||null});
+    g.starters.push(s);
+  };
+  DB.allStarters.forEach(s=>add(s,false));
+  if(includePo)DB.playoffStarters.forEach(s=>add(s,true));
+  const groups=Object.values(map).filter(g=>g.mgr);
+  // A season's normal lineup size = the most common size; smaller lineups have empty slots.
+  const sizeCount={};
+  groups.filter(g=>!g.po).forEach(g=>{const c=sizeCount[g.year]||(sizeCount[g.year]={});c[g.starters.length]=(c[g.starters.length]||0)+1;});
+  const modal={};
+  Object.entries(sizeCount).forEach(([y,c])=>{modal[y]=+Object.entries(c).sort((a,b)=>b[1]-a[1])[0][0];});
+  groups.forEach(g=>{
+    const cnt={QB:0,RB:0,WR:0,TE:0,K:0,DEF:0,other:0};
+    let pts=0;
+    g.starters.forEach(s=>{const p=posOfPid(s.pid);if(cnt[p]!==undefined)cnt[p]++;else cnt.other++;pts+=(s.points||0);});
+    g.cnt=cnt;g.pts=pts;
+    g.res=starterResult(g.starters[0]);
+    const size=modal[g.year];
+    g.complete=g.starters.length===size&&cnt.other===0&&cnt.K===1&&cnt.DEF===1&&(cnt.QB+cnt.RB+cnt.WR+cnt.TE)===size-2;
+    g.form=g.complete?`${cnt.QB}-${cnt.RB}-${cnt.WR}-${cnt.TE}`:null;
+  });
+  return groups;
+}
+
+// ══════════════════════════════════════════════════════════════
+// FORMATIONS
+// ══════════════════════════════════════════════════════════════
+let fmSel=new Set(),fmPo=false,fmMgr=null,fmSort={col:'n',dir:-1};
+function fmSetSeason(v){toggleSel(fmSel,v);renderFormations();}
+function fmTogglePo(){fmPo=document.getElementById('fm-po').checked;renderFormations();}
+function fmMinChange(){renderFormations();}
+function fmSortBy(c){fmSort=fmSort.col===c?{col:c,dir:-fmSort.dir}:{col:c,dir:-1};renderFormations();}
+function fmSetMgr(v){fmMgr=v;renderFormations();}
+function fmAgg(list){
+  let n=0,sum=0,w=0,l=0,t=0;
+  list.forEach(g=>{n++;sum+=g.pts;if(g.res==='W')w++;else if(g.res==='L')l++;else if(g.res==='T')t++;});
+  return{n,avg:n?sum/n:null,w,l,t,pct:pctRecord(w,l,t),rec:(w+l+t)?`${w}–${l}${t?'–'+t:''}`:'—'};
+}
+function renderFormations(){
+  const body=document.getElementById('fm-body');if(!body)return;
+  if(!DB.allStarters.length){body.innerHTML='<div class="empty">Load seasons first.</div>';return;}
+  document.getElementById('fm-chips').innerHTML=lensChips(fmSel,'fmSetSeason');
+  const all=buildTeamWeeks(fmSel,fmPo);
+  const valid=all.filter(g=>g.complete);
+  const omitted=all.length-valid.length;
+  // formation table
+  const byForm={};valid.forEach(g=>{(byForm[g.form]=byForm[g.form]||[]).push(g);});
+  let rows=Object.entries(byForm).map(([f,list])=>({f,...fmAgg(list)}));
+  const maxN=Math.max(...rows.map(r=>r.n),2);
+  const minN=syncMinSlider('fm-min','fm-min-lbl',maxN,1);
+  const lbl=document.getElementById('fm-min-lbl');if(lbl)lbl.textContent=minN<=1?'All formations':`${minN}+ team-weeks`;
+  rows=rows.filter(r=>r.n>=minN);
+  const {col,dir}=fmSort;
+  rows.sort((a,b)=>{
+    const g=k=>k==='f'?a.f.localeCompare(b.f):k==='pct'?((a.pct??-1)-(b.pct??-1)):(a[k]-b[k]);
+    return(col==='f'?a.f.localeCompare(b.f):(col==='pct'?(a.pct??-1)-(b.pct??-1):(a[col]??0)-(b[col]??0)))*dir||b.n-a.n;
+  });
+  const arr=c=>fmSort.col===c?(fmSort.dir<0?' ↓':' ↑'):'';
+  const th=(c,t)=>`<th class="sortable-th" onclick="fmSortBy('${c}')">${t}${arr(c)}</th>`;
+  const tableHtml=`<div class="tbl-wrap"><table><thead><tr>${th('f','Formation')}${th('n','Team-weeks')}<th></th>${th('avg','Avg pts')}${th('w','Record')}${th('pct','Win %')}</tr></thead>
+    <tbody>${rows.map(r=>`<tr><td class="mono" style="color:var(--gold);font-weight:600">${r.f}${r.f==='2-2-4-1'?' <span style="font-size:0.62rem;color:var(--text3)">standard</span>':''}</td>
+      <td class="mono">${r.n}</td><td><div style="height:9px;border-radius:5px;background:var(--surface3);width:${Math.max(3,r.n/maxN*120)}px"></div></td>
+      <td class="mono">${r.avg.toFixed(1)}</td><td class="mono">${r.rec}</td><td class="mono">${r.pct==null?'—':r.pct.toFixed(0)+'%'}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">No formations meet the minimum sample.</td></tr>'}</tbody></table></div>`;
+
+  // position-group trends
+  const cmp=(label,test)=>{
+    const a=fmAgg(valid.filter(test)),b=fmAgg(valid.filter(g=>!test(g)));
+    if(!a.n||!b.n)return'';
+    const better=(a.avg>b.avg);
+    return`<div class="cmp-line" style="display:block;border-left:3px solid var(--teal);padding:6px 12px;margin:7px 0">
+      <b>${label}</b>: <span style="color:${better?'var(--teal)':'var(--text2)'}">${a.avg.toFixed(1)} avg · ${a.pct==null?'—':a.pct.toFixed(0)+'%'}</span>
+      <span style="color:var(--text3)">(${a.n} team-weeks)</span> vs <span style="color:${better?'var(--text2)':'var(--teal)'}">${b.avg.toFixed(1)} avg · ${b.pct==null?'—':b.pct.toFixed(0)+'%'}</span>
+      <span style="color:var(--text3)">(${b.n}) otherwise</span></div>`;
+  };
+  const trends=[cmp('Multiple TEs (2+)',g=>g.cnt.TE>=2),cmp('Multiple QBs (2+)',g=>g.cnt.QB>=2),cmp('3+ RBs',g=>g.cnt.RB>=3),cmp('5+ WRs',g=>g.cnt.WR>=5)].join('');
+
+  // manager box
+  const mgrs=[...new Set(valid.map(g=>g.mgr))].sort();
+  const myKey=sleeperToManagerKey(DB.username)||DB.username;
+  if(!fmMgr||!mgrs.includes(fmMgr))fmMgr=mgrs.includes(myKey)?myKey:(mgrs[0]||null);
+  const mine=valid.filter(g=>g.mgr===fmMgr);
+  const mineBy={};mine.forEach(g=>{(mineBy[g.form]=mineBy[g.form]||[]).push(g);});
+  const mixRows=Object.entries(mineBy).map(([f,l])=>({f,...fmAgg(l)})).sort((a,b)=>b.n-a.n);
+  const top=mixRows.slice(0,6);
+  const other=mixRows.slice(6).reduce((a,r)=>a+r.n,0);
+  const pool5=mixRows.filter(r=>r.n>=5);
+  const pool=pool5.length?pool5:mixRows;
+  const bestAvg=[...pool].sort((a,b)=>b.avg-a.avg)[0];
+  const bestPct=[...pool].filter(r=>r.pct!=null).sort((a,b)=>b.pct-a.pct||b.n-a.n)[0];
+  const mgrHtml=`<div class="cmp-sec" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span>A manager's formation mix</span>
+      <select class="f-sel" onchange="fmSetMgr(this.value)">${mgrs.map(m=>`<option${m===fmMgr?' selected':''}>${m}</option>`).join('')}</select></div>
+    ${mine.length?`${top.map(r=>`<div style="display:flex;align-items:center;gap:8px;margin:5px 0"><span class="mono" style="width:58px;color:var(--gold)">${r.f}</span>
+        <div style="height:12px;border-radius:6px;background:var(--gold);width:${Math.max(4,r.n/mine.length*200)}px;max-width:55%"></div>
+        <span class="mono" style="color:var(--text2);font-size:0.78rem">${(r.n/mine.length*100).toFixed(0)}% · ${r.n}</span></div>`).join('')}
+      ${other?`<div class="mono" style="color:var(--text3);font-size:0.76rem;margin:4px 0">+ ${other} team-weeks in other formations</div>`:''}
+      <div style="font-size:0.8rem;color:var(--text2);margin-top:10px;line-height:1.7">
+        Highest scoring: <b style="color:var(--gold)">${bestAvg.f}</b> · ${bestAvg.avg.toFixed(1)} avg (${bestAvg.n} weeks, ${bestAvg.rec})<br>
+        Best win %: <b style="color:var(--gold)">${bestPct?bestPct.f:'—'}</b>${bestPct?` · ${bestPct.pct.toFixed(0)}% (${bestPct.rec})`:''}
+        ${pool5.length?'':'<br><span style="color:var(--text3)">(small samples — fewer than 5 weeks in any formation)</span>'}</div>`:'<div class="empty">No complete lineups for this manager in the selected seasons.</div>'}`;
+
+  // by number of starters at each position
+  const bucketCell=(pos,k)=>{
+    const l=valid.filter(g=>(k===5?g.cnt[pos]>=5:g.cnt[pos]===k));
+    if(!l.length)return'<td style="text-align:center;color:var(--text3)">—</td>';
+    const a=fmAgg(l);
+    return`<td style="text-align:center"><span class="mono">${a.avg.toFixed(1)}</span> <span class="mono" style="color:var(--text2)">· ${a.pct==null?'—':a.pct.toFixed(0)+'%'}</span><div class="mono" style="font-size:0.62rem;color:var(--text3)">${a.n} wks</div></td>`;
+  };
+  const bucketHtml=`<div class="tbl-wrap"><table><thead><tr><th>Starters at…</th>${[0,1,2,3,4,'5+'].map(k=>`<th style="text-align:center">${k}</th>`).join('')}</tr></thead>
+    <tbody>${['QB','RB','WR','TE'].map(pos=>`<tr><td class="mono" style="font-weight:600">${pos}</td>${[0,1,2,3,4,5].map(k=>bucketCell(pos,k)).join('')}</tr>`).join('')}</tbody></table></div>
+    <div style="font-size:0.7rem;color:var(--text3);margin-top:6px">Each cell: average team points · win %, for team-weeks with that many starters at the position.</div>`;
+
+  body.innerHTML=`
+    <div class="cmp-card"><div class="cmp-sec">League-wide: every formation used <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--text3)">· click a column to sort · ${valid.length} complete lineups${omitted?`, ${omitted} omitted (empty slots)`:''}</span></div>${tableHtml}</div>
+    <div class="cmp-two">
+      <div class="cmp-card"><div class="cmp-sec">Position-group trends</div>${trends||'<div class="empty">Not enough data.</div>'}</div>
+      <div class="cmp-card">${mgrHtml}</div>
+    </div>
+    <div class="cmp-card"><div class="cmp-sec">By number of starters at each position</div>${bucketHtml}</div>`;
+}
+
+// ══════════════════════════════════════════════════════════════
+// POSITION SCORING BY TEAM
+// ══════════════════════════════════════════════════════════════
+let psnSel=new Set(),psnPo=false,psnMetric='ppg',psnCell=null;
+const PSN_POS=['QB','RB','WR','TE','K','DEF'];
+function psnSetSeason(v){toggleSel(psnSel,v);psnCell=null;renderPosScoring();}
+function psnTogglePo(){psnPo=document.getElementById('psn-po').checked;renderPosScoring();}
+function psnSetMetric(v){psnMetric=v;renderPosScoring();}
+function psnPick(mgr,pos){psnCell=(psnCell&&psnCell.mgr===mgr&&psnCell.pos===pos)?null:{mgr,pos};renderPosScoring();}
+function renderPosScoring(){
+  const body=document.getElementById('psn-body');if(!body)return;
+  if(!DB.allStarters.length){body.innerHTML='<div class="empty">Load seasons first.</div>';return;}
+  document.getElementById('psn-chips').innerHTML=lensChips(psnSel,'psnSetSeason');
+  const sm=document.getElementById('psn-metric');if(sm)sm.value=psnMetric;
+  const groups=buildTeamWeeks(psnSel,psnPo); // incomplete lineups still count here
+  const T={};
+  groups.forEach(g=>{
+    const t=T[g.mgr]||(T[g.mgr]={mgr:g.mgr,games:0,total:0,starts:0,pos:{}});
+    t.games++;
+    g.starters.forEach(s=>{
+      const p=posOfPid(s.pid);
+      const c=t.pos[p]||(t.pos[p]={pts:0,starts:0});
+      c.pts+=(s.points||0);c.starts++;t.total+=(s.points||0);t.starts++;
+    });
+  });
+  const teams=Object.values(T).filter(t=>t.games>0);
+  if(!teams.length){body.innerHTML='<div class="empty">No data for the selected seasons.</div>';return;}
+  const val=(t,pos)=>{
+    const isTot=pos==='TOTAL';
+    const c=isTot?{pts:t.total,starts:t.starts}:(t.pos[pos]||{pts:0,starts:0});
+    if(psnMetric==='ppg')return c.pts/t.games;
+    if(psnMetric==='pps')return c.starts?c.pts/c.starts:null;
+    if(psnMetric==='total')return c.pts;
+    return isTot?100:(t.total?c.pts/t.total*100:0);
+  };
+  const dec=psnMetric==='total'?0:psnMetric==='share'?0:1,suf=psnMetric==='share'?'%':'';
+  const cols=[...PSN_POS,'TOTAL'];
+  const stats={};
+  cols.forEach(pos=>{
+    const vs=teams.map(t=>val(t,pos)).filter(v=>v!=null);
+    const mean=vs.reduce((a,b)=>a+b,0)/vs.length;
+    const sd=Math.sqrt(vs.reduce((a,b)=>a+(b-mean)**2,0)/vs.length)||1;
+    stats[pos]={mean,sd,order:teams.filter(t=>val(t,pos)!=null).sort((a,b)=>val(b,pos)-val(a,pos)).map(t=>t.mgr)};
+  });
+  const color=(pos,v)=>{
+    if(v==null||pos==='TOTAL'&&psnMetric==='share')return'transparent';
+    const z=Math.max(-2,Math.min(2,(v-stats[pos].mean)/stats[pos].sd));
+    return z>=0?`rgba(42,157,143,${0.1+0.36*z/2})`:`rgba(193,68,68,${0.1+0.36*(-z)/2})`;
+  };
+  const myKey=sleeperToManagerKey(DB.username)||DB.username;
+  const sortKey=psnMetric==='share'?'QB':'TOTAL';
+  teams.sort((a,b)=>(val(b,sortKey)??0)-(val(a,sortKey)??0));
+  // callout for the signed-in manager
+  let callout='';
+  const me=teams.find(t=>t.mgr===myKey);
+  if(me){
+    const ranks=PSN_POS.map(pos=>({pos,r:stats[pos].order.indexOf(me.mgr)+1,v:val(me,pos),avg:stats[pos].mean})).filter(x=>x.r>0);
+    if(ranks.length){
+      const worst=[...ranks].sort((a,b)=>b.r-a.r)[0],best=[...ranks].sort((a,b)=>a.r-b.r)[0];
+      const ord=n=>n+(['th','st','nd','rd'][(n%100>10&&n%100<14)?0:Math.min(n%10,4)%4]||'th');
+      const f=x=>x.toFixed(dec)+suf;
+      callout=`<div class="cmp-card" style="border-color:var(--gold-border)"><span style="color:var(--gold);font-weight:600">★ ${me.mgr}</span>
+        <span style="color:var(--text2)"> is </span><b>${ord(worst.r)} of ${teams.length} at ${worst.pos}</b>
+        <span style="color:var(--text2)">(${f(worst.v)} vs league avg ${f(worst.avg)})</span>
+        <span style="color:var(--text2)"> and </span><b>${ord(best.r)} at ${best.pos}</b><span style="color:var(--text2)"> (${f(best.v)} vs ${f(best.avg)}).</span></div>`;
+    }
+  }
+  const metricNote={ppg:'Points per game each team gets from the position (all starters at that position added together)',pps:'Average points per individual start at the position',total:'Total points scored by starters at the position',share:'Share of the team\'s starter points that came from the position'}[psnMetric];
+  const rowsHtml=teams.map(t=>{
+    const isMe=t.mgr===myKey;
+    return`<tr${isMe?' style="background:rgba(212,168,67,0.08)"':''}><td style="font-weight:600">${t.mgr}${isMe?' <span style="color:var(--gold)">★</span>':''}<div class="mono" style="font-size:0.62rem;color:var(--text3);font-weight:400">${t.games} games</div></td>
+      ${cols.map(pos=>{
+        const v=val(t,pos);
+        const rk=stats[pos].order.indexOf(t.mgr)+1;
+        const sel=psnCell&&psnCell.mgr===t.mgr&&psnCell.pos===pos;
+        const click=pos==='TOTAL'?'':` onclick="psnPick('${t.mgr}','${pos}')" style="cursor:pointer;background:${color(pos,v)};text-align:center;${sel?'outline:2px solid var(--gold);outline-offset:-2px;':''}"`;
+        return`<td${click||` style="background:${color(pos,v)};text-align:center"`}><b class="mono">${v==null?'—':v.toFixed(dec)+suf}</b>${pos==='TOTAL'&&psnMetric==='share'?'':`<span class="mono" style="display:block;font-size:0.62rem;color:var(--text3)">#${rk}</span>`}</td>`;
+      }).join('')}</tr>`;
+  }).join('');
+  // drill-down
+  let drill='';
+  if(psnCell){
+    const per={};
+    groups.filter(g=>g.mgr===psnCell.mgr).forEach(g=>g.starters.forEach(s=>{
+      if(posOfPid(s.pid)!==psnCell.pos)return;
+      const o=per[s.pid]||(per[s.pid]={pid:s.pid,starts:0,pts:0});o.starts++;o.pts+=(s.points||0);
+    }));
+    const list=Object.values(per).map(o=>({...o,avg:o.pts/o.starts,name:(m=>m?`${m.first_name} ${m.last_name}`:'PID '+o.pid)(DB.playerMeta[o.pid])}));
+    const line=o=>`<div class="cmp-line"><span><span class="player-link" onclick="openPlayerModal('${o.pid}')">${o.name}</span> <span class="mono" style="color:var(--text3);font-size:0.7rem">${o.starts} starts</span></span><span class="mono">${o.pts.toFixed(1)} <span style="color:var(--text2)">· ${o.avg.toFixed(1)}/start</span></span></div>`;
+    const topL=[...list].sort((a,b)=>b.pts-a.pts).slice(0,6);
+    const eligible=list.filter(o=>o.starts>=3);
+    const worstL=[...(eligible.length>=3?eligible:list)].sort((a,b)=>a.avg-b.avg).slice(0,6);
+    drill=`<div class="cmp-card" style="border-color:var(--gold-border)"><div class="cmp-sec">${psnCell.mgr} at ${psnCell.pos} — who produced it <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--text3)">· ${list.length} players started</span></div>
+      <div class="cmp-two" style="gap:18px"><div><div style="font-size:0.7rem;color:var(--teal);margin-bottom:4px">MOST POINTS</div>${topL.map(line).join('')}</div>
+      <div><div style="font-size:0.7rem;color:var(--crimson);margin-bottom:4px">LOWEST PER START${eligible.length>=3?' (3+ starts)':''}</div>${worstL.map(line).join('')}</div></div></div>`;
+  }
+  body.innerHTML=`${callout}
+    <div class="cmp-card"><div class="cmp-sec">${metricNote} <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--text3)">· color = vs league average · small # = league rank · click a cell for the players behind it</span></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Manager</th>${cols.map(p=>`<th style="text-align:center">${p==='TOTAL'?'Total':p}</th>`).join('')}</tr></thead><tbody>${rowsHtml}</tbody></table></div></div>
+    ${drill}`;
 }
 
 // ══════════════════════════════════════════════════════════════
