@@ -826,10 +826,10 @@ tr.po-row td:first-child{box-shadow:inset 3px 0 0 var(--teal)}
 
     <!-- PLAYER GRAPHS -->
     <div class="panel" id="panel-formations">
-      <div class="sh"><h2>Formations</h2><span class="sh-sub">Lineups written QB-RB-WR-TE · the standard is 2-2-4-1</span></div>
+      <div class="sh"><h2>Formations</h2><span class="sh-sub">Lineups written QB-RB-WR-TE (i.e. 2-2-4-1)</span></div>
       <div id="fm-chips" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:0.6rem"></div>
       <div class="filters" style="align-items:center;gap:18px;margin-bottom:0.9rem">
-        <label style="display:flex;align-items:center;gap:6px;font-size:0.8rem;color:var(--text2);cursor:pointer"><input type="checkbox" id="fm-po" onchange="fmTogglePo()" style="accent-color:var(--gold)"> Include playoffs</label>
+        <select class="f-sel" id="fm-mode" onchange="fmSetMode(this.value)" title="Which games to include"><option value="reg">Regular season</option><option value="both">Regular season + playoffs</option><option value="po">Playoffs only</option></select>
         <div style="display:flex;align-items:center;gap:8px"><span style="font-size:0.7rem;color:var(--text3);text-transform:uppercase;letter-spacing:0.08em">Min sample</span>
           <input type="range" id="fm-min" min="1" max="30" step="1" value="1" oninput="fmMinChange()" style="width:130px;accent-color:var(--gold)">
           <span id="fm-min-lbl" style="font-family:var(--font-mono);font-size:0.76rem;color:var(--gold);min-width:96px">All formations</span></div>
@@ -841,7 +841,8 @@ tr.po-row td:first-child{box-shadow:inset 3px 0 0 var(--teal)}
       <div class="sh"><h2>Position Scoring by Team</h2><span class="sh-sub">What every team gets out of every position</span></div>
       <div id="psn-chips" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:0.6rem"></div>
       <div class="filters" style="align-items:center;gap:18px;margin-bottom:0.9rem">
-        <label style="display:flex;align-items:center;gap:6px;font-size:0.8rem;color:var(--text2);cursor:pointer"><input type="checkbox" id="psn-po" onchange="psnTogglePo()" style="accent-color:var(--gold)"> Include playoffs</label>
+        <select class="f-sel" id="psn-mode" onchange="psnSetMode(this.value)" title="Which games to include"><option value="reg">Regular season</option><option value="both">Regular season + playoffs</option><option value="po">Playoffs only</option></select>
+        <label style="display:flex;align-items:center;gap:6px;font-size:0.8rem;color:var(--text2);cursor:pointer" title="Turn off to remove Colton from the table and from league averages and ranks"><input type="checkbox" id="psn-colton" checked onchange="psnToggleColton()" style="accent-color:var(--gold)"> Include Colton</label>
         <select class="f-sel" id="psn-metric" onchange="psnSetMetric(this.value)">
           <option value="ppg">Team pts per game from position</option>
           <option value="pps">Pts per start</option>
@@ -6247,19 +6248,31 @@ function posOfPid(pid){
   return p;
 }
 function pctRecord(w,l,t){const n=w+l+t;return n?(w+t*0.5)/n*100:null;}
+function lensYears(){return[...new Set(DB.allStarters.map(s=>s.year))].sort((a,b)=>b-a);}
+function eraYears(kind){return lensYears().filter(y=>kind==='sf'?y>=2024:y<=2023);}
+function eraActive(sel,kind){
+  const ys=eraYears(kind);
+  return ys.length>0&&sel.size===ys.length&&ys.every(y=>sel.has(String(y)));
+}
 function lensChips(sel,fn){
-  const yrs=[...new Set(DB.allStarters.map(s=>s.year))].sort((a,b)=>b-a);
-  return ['all',...yrs].map(y=>{
-    const on=y==='all'?sel.size===0:sel.has(String(y));
-    return`<button class="yr-chip${on?' active':''}" onclick="${fn}('${y}')">${y==='all'?'All seasons':y}</button>`;
-  }).join('')+`<span style="font-size:0.72rem;color:var(--text3);align-self:center;margin-left:4px">tap several seasons to combine them</span>`;
+  const yrs=lensYears();
+  const chip=(label,arg,on,title)=>`<button class="yr-chip${on?' active':''}" ${title?`title="${title}" `:''}onclick="${fn}('${arg}')">${label}</button>`;
+  return chip('All seasons','all',sel.size===0)
+    +chip('2024+ · superflex era','sf',eraActive(sel,'sf'),'Select 2024 and later')
+    +chip('2019–23 · single-QB era','qb',eraActive(sel,'qb'),'Select 2019 through 2023')
+    +yrs.map(y=>chip(y,y,sel.has(String(y)))).join('')
+    +`<span style="font-size:0.72rem;color:var(--text3);align-self:center;margin-left:4px">tap several seasons to combine them</span>`;
 }
 function toggleSel(sel,v){
   if(v==='all')sel.clear();
-  else{const k=String(v);if(sel.has(k))sel.delete(k);else sel.add(k);}
+  else if(v==='sf'||v==='qb'){
+    const was=eraActive(sel,v);
+    sel.clear();
+    if(!was)eraYears(v).forEach(y=>sel.add(String(y)));
+  }else{const k=String(v);if(sel.has(k))sel.delete(k);else sel.add(k);}
 }
 // Every team-week (one team's starting lineup in one week) in scope.
-function buildTeamWeeks(sel,includePo){
+function buildTeamWeeks(sel,mode){ // mode: 'reg' | 'both' | 'po'
   const ok=y=>sel.size===0||sel.has(String(y));
   const mgrOf={};
   DB.seasons.forEach(se=>se.teams.forEach(t=>{mgrOf[`${se.year}|${t.rosterId}`]=t.managerKey;}));
@@ -6272,7 +6285,7 @@ function buildTeamWeeks(sel,includePo){
     g.starters.push(s);
   };
   DB.allStarters.forEach(s=>add(s,false));
-  if(includePo)DB.playoffStarters.forEach(s=>add(s,true));
+  DB.playoffStarters.forEach(s=>add(s,true));
   const groups=Object.values(map).filter(g=>g.mgr);
   // A season's normal lineup size = the most common size; smaller lineups have empty slots.
   const sizeCount={};
@@ -6289,15 +6302,16 @@ function buildTeamWeeks(sel,includePo){
     g.complete=g.starters.length===size&&cnt.other===0&&cnt.K===1&&cnt.DEF===1&&(cnt.QB+cnt.RB+cnt.WR+cnt.TE)===size-2;
     g.form=g.complete?`${cnt.QB}-${cnt.RB}-${cnt.WR}-${cnt.TE}`:null;
   });
-  return groups;
+  return groups.filter(g=>mode==='both'||(mode==='po'?g.po:!g.po));
 }
 
 // ══════════════════════════════════════════════════════════════
 // FORMATIONS
 // ══════════════════════════════════════════════════════════════
-let fmSel=new Set(),fmPo=false,fmMgr=null,fmSort={col:'n',dir:-1};
+let fmSel=new Set(),fmMode='reg',fmMgr=null,fmShow=6,fmSort={col:'n',dir:-1};
 function fmSetSeason(v){toggleSel(fmSel,v);renderFormations();}
-function fmTogglePo(){fmPo=document.getElementById('fm-po').checked;renderFormations();}
+function fmSetMode(v){fmMode=v;renderFormations();}
+function fmSetShow(v){fmShow=parseInt(v);renderFormations();}
 function fmMinChange(){renderFormations();}
 function fmSortBy(c){fmSort=fmSort.col===c?{col:c,dir:-fmSort.dir}:{col:c,dir:-1};renderFormations();}
 function fmSetMgr(v){fmMgr=v;renderFormations();}
@@ -6310,7 +6324,8 @@ function renderFormations(){
   const body=document.getElementById('fm-body');if(!body)return;
   if(!DB.allStarters.length){body.innerHTML='<div class="empty">Load seasons first.</div>';return;}
   document.getElementById('fm-chips').innerHTML=lensChips(fmSel,'fmSetSeason');
-  const all=buildTeamWeeks(fmSel,fmPo);
+  const fmm=document.getElementById('fm-mode');if(fmm)fmm.value=fmMode;
+  const all=buildTeamWeeks(fmSel,fmMode);
   const valid=all.filter(g=>g.complete);
   const omitted=all.length-valid.length;
   // formation table
@@ -6328,7 +6343,7 @@ function renderFormations(){
   const arr=c=>fmSort.col===c?(fmSort.dir<0?' ↓':' ↑'):'';
   const th=(c,t)=>`<th class="sortable-th" onclick="fmSortBy('${c}')">${t}${arr(c)}</th>`;
   const tableHtml=`<div class="tbl-wrap"><table><thead><tr>${th('f','Formation')}${th('n','Team-weeks')}<th></th>${th('avg','Avg pts')}${th('w','Record')}${th('pct','Win %')}</tr></thead>
-    <tbody>${rows.map(r=>`<tr><td class="mono" style="color:var(--gold);font-weight:600">${r.f}${r.f==='2-2-4-1'?' <span style="font-size:0.62rem;color:var(--text3)">standard</span>':''}</td>
+    <tbody>${rows.map(r=>`<tr><td class="mono" style="color:var(--gold);font-weight:600">${r.f}</td>
       <td class="mono">${r.n}</td><td><div style="height:9px;border-radius:5px;background:var(--surface3);width:${Math.max(3,r.n/maxN*120)}px"></div></td>
       <td class="mono">${r.avg.toFixed(1)}</td><td class="mono">${r.rec}</td><td class="mono">${r.pct==null?'—':r.pct.toFixed(0)+'%'}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">No formations meet the minimum sample.</td></tr>'}</tbody></table></div>`;
 
@@ -6351,18 +6366,20 @@ function renderFormations(){
   const mine=valid.filter(g=>g.mgr===fmMgr);
   const mineBy={};mine.forEach(g=>{(mineBy[g.form]=mineBy[g.form]||[]).push(g);});
   const mixRows=Object.entries(mineBy).map(([f,l])=>({f,...fmAgg(l)})).sort((a,b)=>b.n-a.n);
-  const top=mixRows.slice(0,6);
-  const other=mixRows.slice(6).reduce((a,r)=>a+r.n,0);
+  const top=mixRows.slice(0,fmShow);
+  const other=mixRows.slice(fmShow).reduce((a,r)=>a+r.n,0);
   const pool5=mixRows.filter(r=>r.n>=5);
   const pool=pool5.length?pool5:mixRows;
   const bestAvg=[...pool].sort((a,b)=>b.avg-a.avg)[0];
   const bestPct=[...pool].filter(r=>r.pct!=null).sort((a,b)=>b.pct-a.pct||b.n-a.n)[0];
   const mgrHtml=`<div class="cmp-sec" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span>A manager's formation mix</span>
-      <select class="f-sel" onchange="fmSetMgr(this.value)">${mgrs.map(m=>`<option${m===fmMgr?' selected':''}>${m}</option>`).join('')}</select></div>
+      <span style="display:flex;gap:6px"><select class="f-sel" onchange="fmSetMgr(this.value)">${mgrs.map(m=>`<option${m===fmMgr?' selected':''}>${m}</option>`).join('')}</select>
+      <select class="f-sel" onchange="fmSetShow(this.value)" title="How many formations to list"><option value="6"${fmShow===6?' selected':''}>Top 6</option><option value="12"${fmShow===12?' selected':''}>Top 12</option><option value="999"${fmShow===999?' selected':''}>All ${mixRows.length} used</option></select></span></div>
     ${mine.length?`${top.map(r=>`<div style="display:flex;align-items:center;gap:8px;margin:5px 0"><span class="mono" style="width:58px;color:var(--gold)">${r.f}</span>
         <div style="height:12px;border-radius:6px;background:var(--gold);width:${Math.max(4,r.n/mine.length*200)}px;max-width:55%"></div>
-        <span class="mono" style="color:var(--text2);font-size:0.78rem">${(r.n/mine.length*100).toFixed(0)}% · ${r.n}</span></div>`).join('')}
-      ${other?`<div class="mono" style="color:var(--text3);font-size:0.76rem;margin:4px 0">+ ${other} team-weeks in other formations</div>`:''}
+        <span class="mono" style="color:var(--text2);font-size:0.78rem">${(r.n/mine.length*100).toFixed(0)}% · ${r.n} wk${r.n!==1?'s':''}</span>
+        <span class="mono" style="color:var(--text3);font-size:0.72rem">${r.avg.toFixed(1)} avg · ${r.rec}</span></div>`).join('')}
+      ${other?`<div class="mono" style="color:var(--text3);font-size:0.76rem;margin:4px 0">+ ${other} more team-weeks — pick "All ${mixRows.length} used" above to see them</div>`:''}
       <div style="font-size:0.8rem;color:var(--text2);margin-top:10px;line-height:1.7">
         Highest scoring: <b style="color:var(--gold)">${bestAvg.f}</b> · ${bestAvg.avg.toFixed(1)} avg (${bestAvg.n} weeks, ${bestAvg.rec})<br>
         Best win %: <b style="color:var(--gold)">${bestPct?bestPct.f:'—'}</b>${bestPct?` · ${bestPct.pct.toFixed(0)}% (${bestPct.rec})`:''}
@@ -6391,10 +6408,11 @@ function renderFormations(){
 // ══════════════════════════════════════════════════════════════
 // POSITION SCORING BY TEAM
 // ══════════════════════════════════════════════════════════════
-let psnSel=new Set(),psnPo=false,psnMetric='ppg',psnCell=null;
+let psnSel=new Set(),psnMode='reg',psnColton=true,psnMetric='ppg',psnCell=null;
 const PSN_POS=['QB','RB','WR','TE','K','DEF'];
 function psnSetSeason(v){toggleSel(psnSel,v);psnCell=null;renderPosScoring();}
-function psnTogglePo(){psnPo=document.getElementById('psn-po').checked;renderPosScoring();}
+function psnSetMode(v){psnMode=v;psnCell=null;renderPosScoring();}
+function psnToggleColton(){psnColton=document.getElementById('psn-colton').checked;psnCell=null;renderPosScoring();}
 function psnSetMetric(v){psnMetric=v;renderPosScoring();}
 function psnPick(mgr,pos){psnCell=(psnCell&&psnCell.mgr===mgr&&psnCell.pos===pos)?null:{mgr,pos};renderPosScoring();}
 function renderPosScoring(){
@@ -6402,7 +6420,10 @@ function renderPosScoring(){
   if(!DB.allStarters.length){body.innerHTML='<div class="empty">Load seasons first.</div>';return;}
   document.getElementById('psn-chips').innerHTML=lensChips(psnSel,'psnSetSeason');
   const sm=document.getElementById('psn-metric');if(sm)sm.value=psnMetric;
-  const groups=buildTeamWeeks(psnSel,psnPo); // incomplete lineups still count here
+  const pm=document.getElementById('psn-mode');if(pm)pm.value=psnMode;
+  const pc=document.getElementById('psn-colton');if(pc)pc.checked=psnColton;
+  let groups=buildTeamWeeks(psnSel,psnMode); // incomplete lineups still count here
+  if(!psnColton)groups=groups.filter(g=>g.mgr!=='Colton');
   const T={};
   groups.forEach(g=>{
     const t=T[g.mgr]||(T[g.mgr]={mgr:g.mgr,games:0,total:0,starts:0,pos:{}});
