@@ -6315,11 +6315,12 @@ function fmSetShow(v){fmShow=parseInt(v);renderFormations();}
 function fmMinChange(){renderFormations();}
 function fmSortBy(c){fmSort=fmSort.col===c?{col:c,dir:-fmSort.dir}:{col:c,dir:-1};renderFormations();}
 function fmSetMgr(v){fmMgr=v;renderFormations();}
-let fvMgr=null,fvYear=null,fvWeek=null,fvForm=null,fvActual=true,fvHeat=true;
+let fvMgr=null,fvYear=null,fvWeek=null,fvForm=null,fvActual=true,fvHeat=true,fvPhoto=false;
 function fvSetMgr(v){fvMgr=v;fvActual=true;renderFormations();}
 function fvSetYear(v){fvYear=parseInt(v);fvActual=true;renderFormations();}
 function fvSetWeek(v){fvWeek=parseInt(v);fvActual=true;renderFormations();}
 function fvPickForm(f){fvForm=f;fvActual=false;renderFormations();}
+function fvTogglePhoto(){fvPhoto=document.getElementById('fv-photo').checked;renderFormations();}
 function fvToggleHeat(){fvHeat=document.getElementById('fv-heat').checked;renderFormations();}
 function fvName(pid){
   const m=DB.playerMeta[pid];if(!m)return String(pid);
@@ -6334,8 +6335,8 @@ function fvLayout(f){
   for(let i=0;i<l;i++)d.push({pos:'WR',x:50+i*70,y:150});
   for(let i=0;i<r;i++)d.push({pos:'WR',x:630-i*70,y:150});
   const tx=[435,245,470,210];for(let i=0;i<te;i++)d.push({pos:'TE',x:tx[i],y:150});
-  spread(qb,340,100).forEach(x=>d.push({pos:'QB',x,y:215}));
-  spread(rb,340,110).forEach(x=>d.push({pos:'RB',x,y:305}));
+  spread(qb,340,75).forEach(x=>d.push({pos:'QB',x,y:215}));
+  spread(rb,340,80).forEach(x=>d.push({pos:'RB',x,y:305}));
   d.push({pos:'K',x:60,y:352});d.push({pos:'DEF',x:620,y:352});
   return d;
 }
@@ -6357,7 +6358,7 @@ function fvFieldHtml(valid,rowsForChips){
   const byPos={};
   if(showActual)cur.starters.forEach(s=>{(byPos[posOfPid(s.pid)]=byPos[posOfPid(s.pid)]||[]).push(s);});
   Object.values(byPos).forEach(a=>a.sort((x,y)=>(y.points||0)-(x.points||0)));
-  const used={};
+  const used={};let ci=0;
   let svg='<rect width="680" height="400" rx="8" fill="#1d3a29"/>';
   for(let y=50;y<400;y+=50)svg+=`<line x1="0" y1="${y}" x2="680" y2="${y}" stroke="#2f5a42" stroke-width="0.8"/>`;
   svg+='<line x1="0" y1="150" x2="680" y2="150" stroke="#9fe1cb" stroke-width="1.5" stroke-dasharray="6 4"/>';
@@ -6365,18 +6366,27 @@ function fvFieldHtml(valid,rowsForChips){
   fvLayout(fvForm).forEach(d=>{
     const k=used[d.pos]=(used[d.pos]||0);used[d.pos]++;
     const st=showActual?(byPos[d.pos]||[])[k]:null;
-    let fill=COL[d.pos],tc='#fff',lab=d.pos;
+    let fill=COL[d.pos],tc='#fff',lab=d.pos,hc=null;
     if(st){
       const P=st.points||0;
       if(fvHeat){const t=CMP_THRESH[d.pos]||[99,-99];
         if(P>=t[0]){fill='#9fe1cb';tc='#085041';}else if(P<t[1]){fill='#f5c4b3';tc='#712b13';}else{fill='#d3d1c7';tc='#2c2c2a';}
-        lab=P.toFixed(1);}
+        hc=fill;}
+      lab=P.toFixed(1);
+      if(!fvHeat&&!fvPhoto)lab=d.pos;
     }
-    svg+=`<circle cx="${d.x}" cy="${d.y}" r="23" fill="${fill}"/><text x="${d.x}" y="${d.y+4}" text-anchor="middle" font-size="12" font-weight="600" fill="${tc}">${lab}</text>`;
-    if(st){
-      svg+=`<text x="${d.x}" y="${d.y+40}" text-anchor="middle" font-size="11" fill="#e6efe9">${fvName(st.pid)}</text>`;
-      if(fvHeat)svg+=`<text x="${d.x}" y="${d.y-29}" text-anchor="middle" font-size="11" fill="#9fe1cb">${d.pos}</text>`;
+    svg+=`<circle cx="${d.x}" cy="${d.y}" r="${fvPhoto&&st?25:23}" fill="${fill}"/>`;
+    if(st&&fvPhoto){
+      const pid=String(st.pid),isD=d.pos==='DEF';
+      const url=isD?`https://sleepercdn.com/images/team_logos/nfl/${pid.toLowerCase()}.png`:`https://sleepercdn.com/content/nfl/players/thumb/${pid}.jpg`;
+      const id='fvc'+(ci++);
+      svg+=`<clipPath id="${id}"><circle cx="${d.x}" cy="${d.y}" r="22"/></clipPath><image href="${url}" x="${d.x-22}" y="${d.y-22}" width="44" height="44" clip-path="url(#${id})" preserveAspectRatio="xMidYMid slice" onerror="this.remove()"/>`;
+      svg+=`<text x="${d.x}" y="${d.y-31}" text-anchor="middle" font-size="12" font-weight="600" fill="${hc||'#e6efe9'}">${(st.points||0).toFixed(1)}</text>`;
+    }else{
+      svg+=`<text x="${d.x}" y="${d.y+4}" text-anchor="middle" font-size="12" font-weight="600" fill="${tc}">${lab}</text>`;
+      if(st&&fvHeat)svg+=`<text x="${d.x}" y="${d.y-29}" text-anchor="middle" font-size="11" fill="#9fe1cb">${d.pos}</text>`;
     }
+    if(st)svg+=`<text x="${d.x}" y="${d.y+40}" text-anchor="middle" font-size="11" fill="#e6efe9">${fvName(st.pid)}</text>`;
   });
   const agg=rowsForChips.find(r=>r.f===fvForm);
   const info=showActual
@@ -6388,7 +6398,7 @@ function fvFieldHtml(valid,rowsForChips){
       <select class="f-sel" onchange="fvSetMgr(this.value)">${mgrs.map(m=>`<option${m===fvMgr?' selected':''}>${m}</option>`).join('')}</select>
       <select class="f-sel" onchange="fvSetYear(this.value)">${years.map(y=>`<option${y===fvYear?' selected':''}>${y}</option>`).join('')}</select>
       <select class="f-sel" onchange="fvSetWeek(this.value)">${wkGroups.map(g=>`<option value="${g.week}"${g.week===fvWeek?' selected':''}>Week ${g.week}${g.po?' (playoffs)':''}</option>`).join('')}</select>
-      <label style="font-size:0.75rem;color:var(--text2);display:flex;gap:5px;align-items:center"><input type="checkbox" id="fv-heat"${fvHeat?' checked':''} onchange="fvToggleHeat()" style="accent-color:var(--gold)"> Color by points</label></span></div>
+      <label style="font-size:0.75rem;color:var(--text2);display:flex;gap:5px;align-items:center"><input type="checkbox" id="fv-heat"${fvHeat?' checked':''} onchange="fvToggleHeat()" style="accent-color:var(--gold)"> Color by points</label><label style="font-size:0.75rem;color:var(--text2);display:flex;gap:5px;align-items:center"><input type="checkbox" id="fv-photo"${fvPhoto?' checked':''} onchange="fvTogglePhoto()" style="accent-color:var(--gold)"> Player photos</label></span></div>
     <div style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px">${chips}</div>
     <svg viewBox="0 0 680 400" width="100%" style="display:block;border-radius:8px" role="img" aria-label="Lineup shown as a football formation">${svg}</svg>
     <div style="font-size:0.8rem;color:var(--text2);margin-top:8px">${info}</div>
