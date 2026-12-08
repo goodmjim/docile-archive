@@ -6334,8 +6334,8 @@ function fvLayout(f){
   for(let i=0;i<l;i++)d.push({pos:'WR',x:50+i*70,y:150});
   for(let i=0;i<r;i++)d.push({pos:'WR',x:630-i*70,y:150});
   const tx=[435,245,470,210];for(let i=0;i<te;i++)d.push({pos:'TE',x:tx[i],y:150});
-  spread(qb,340,50).forEach(x=>d.push({pos:'QB',x,y:215}));
-  spread(rb,340,64).forEach(x=>d.push({pos:'RB',x,y:305}));
+  spread(qb,340,100).forEach(x=>d.push({pos:'QB',x,y:215}));
+  spread(rb,340,110).forEach(x=>d.push({pos:'RB',x,y:305}));
   d.push({pos:'K',x:60,y:352});d.push({pos:'DEF',x:620,y:352});
   return d;
 }
