@@ -6425,9 +6425,11 @@ function renderFormations(){
   });
   const arr=c=>fmSort.col===c?(fmSort.dir<0?' ↓':' ↑'):'';
   const th=(c,t)=>`<th class="sortable-th" onclick="fmSortBy('${c}')">${t}${arr(c)}</th>`;
-  const tableHtml=`<div class="tbl-wrap"><table><thead><tr>${th('f','Formation')}${th('n','Team-weeks')}<th></th>${th('avg','Avg pts')}${th('w','Record')}${th('pct','Win %')}</tr></thead>
+  const topUsers=list=>{const c={};list.forEach(g=>{c[g.mgr]=(c[g.mgr]||0)+1;});
+    return Object.entries(c).sort((x,y)=>y[1]-x[1]||x[0].localeCompare(y[0])).slice(0,3).map(([m,n])=>`${m} <span class="mono" style="color:var(--text3)">${n}</span>`).join(' · ');};
+  const tableHtml=`<div class="tbl-wrap"><table><thead><tr>${th('f','Formation')}${th('n','Team-weeks')}<th>Top users</th>${th('avg','Avg pts')}${th('w','Record')}${th('pct','Win %')}</tr></thead>
     <tbody>${rows.map(r=>`<tr onclick="fvPickForm('${r.f}')" style="cursor:pointer${r.f===fvForm?';background:var(--surface3)':''}"><td class="mono" style="color:var(--gold);font-weight:600">${r.f===fvForm?'▸ ':''}${r.f}</td>
-      <td class="mono">${r.n}</td><td><div style="height:9px;border-radius:5px;background:var(--surface3);width:${Math.max(3,r.n/maxN*120)}px"></div></td>
+      <td class="mono">${r.n}</td><td style="font-size:0.76rem;color:var(--text2);line-height:1.5">${topUsers(byForm[r.f])}</td>
       <td class="mono">${r.avg.toFixed(1)}</td><td class="mono">${r.rec}</td><td class="mono">${r.pct==null?'—':r.pct.toFixed(0)+'%'}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">No formations meet the minimum sample.</td></tr>'}</tbody></table></div>`;
 
   // position-group trends
