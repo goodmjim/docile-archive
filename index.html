@@ -6315,6 +6315,85 @@ function fmSetShow(v){fmShow=parseInt(v);renderFormations();}
 function fmMinChange(){renderFormations();}
 function fmSortBy(c){fmSort=fmSort.col===c?{col:c,dir:-fmSort.dir}:{col:c,dir:-1};renderFormations();}
 function fmSetMgr(v){fmMgr=v;renderFormations();}
+let fvMgr=null,fvYear=null,fvWeek=null,fvForm=null,fvActual=true,fvHeat=true;
+function fvSetMgr(v){fvMgr=v;fvActual=true;renderFormations();}
+function fvSetYear(v){fvYear=parseInt(v);fvActual=true;renderFormations();}
+function fvSetWeek(v){fvWeek=parseInt(v);fvActual=true;renderFormations();}
+function fvPickForm(f){fvForm=f;fvActual=false;renderFormations();}
+function fvToggleHeat(){fvHeat=document.getElementById('fv-heat').checked;renderFormations();}
+function fvName(pid){
+  const m=DB.playerMeta[pid];if(!m)return String(pid);
+  if(posOfPid(pid)==='DEF')return(m.last_name||m.full_name||'DEF').slice(0,12);
+  const f=(m.first_name||'')[0],l=m.last_name||m.full_name||'?';
+  return(f?f+'. ':'')+l.slice(0,10);
+}
+function fvLayout(f){
+  const p=f.split('-').map(Number),qb=p[0],rb=p[1],wr=p[2],te=p[3],d=[];
+  const spread=(n,cx,gap)=>Array.from({length:n},(_,i)=>cx+(i-(n-1)/2)*gap);
+  const l=Math.ceil(wr/2),r=wr-l;
+  for(let i=0;i<l;i++)d.push({pos:'WR',x:50+i*70,y:150});
+  for(let i=0;i<r;i++)d.push({pos:'WR',x:630-i*70,y:150});
+  const tx=[435,245,470,210];for(let i=0;i<te;i++)d.push({pos:'TE',x:tx[i],y:150});
+  spread(qb,340,50).forEach(x=>d.push({pos:'QB',x,y:215}));
+  spread(rb,340,64).forEach(x=>d.push({pos:'RB',x,y:305}));
+  d.push({pos:'K',x:60,y:352});d.push({pos:'DEF',x:620,y:352});
+  return d;
+}
+function fvFieldHtml(valid,rowsForChips){
+  const mgrs=[...new Set(valid.map(g=>g.mgr))].sort();
+  const myKey=sleeperToManagerKey(DB.username)||DB.username;
+  if(!fvMgr||!mgrs.includes(fvMgr))fvMgr=mgrs.includes(myKey)?myKey:(mgrs[0]||null);
+  const mine=valid.filter(g=>g.mgr===fvMgr);
+  const years=[...new Set(mine.map(g=>g.year))].sort((a,b)=>b-a);
+  if(fvYear==null||!years.includes(fvYear))fvYear=years[0];
+  const wkGroups=mine.filter(g=>g.year===fvYear).sort((a,b)=>a.week-b.week);
+  if(!wkGroups.some(g=>g.week===fvWeek))fvWeek=wkGroups.length?wkGroups[wkGroups.length-1].week:null;
+  const cur=wkGroups.find(g=>g.week===fvWeek)||null;
+  if(fvActual&&cur)fvForm=cur.form;
+  if(!fvForm)fvForm=cur?cur.form:(rowsForChips[0]?rowsForChips[0].f:null);
+  const showActual=fvActual&&cur&&cur.form===fvForm;
+  if(!fvForm)return'';
+  const COL={QB:'#7c6fe0',RB:'#1d9e75',WR:'#d85a30',TE:'#ba7517',K:'#888780',DEF:'#378add'};
+  const byPos={};
+  if(showActual)cur.starters.forEach(s=>{(byPos[posOfPid(s.pid)]=byPos[posOfPid(s.pid)]||[]).push(s);});
+  Object.values(byPos).forEach(a=>a.sort((x,y)=>(y.points||0)-(x.points||0)));
+  const used={};
+  let svg='<rect width="680" height="400" rx="8" fill="#1d3a29"/>';
+  for(let y=50;y<400;y+=50)svg+=`<line x1="0" y1="${y}" x2="680" y2="${y}" stroke="#2f5a42" stroke-width="0.8"/>`;
+  svg+='<line x1="0" y1="150" x2="680" y2="150" stroke="#9fe1cb" stroke-width="1.5" stroke-dasharray="6 4"/>';
+  [280,310,340,370,400].forEach(x=>{svg+=`<circle cx="${x}" cy="150" r="9" fill="#5f5e5a"/>`;});
+  fvLayout(fvForm).forEach(d=>{
+    const k=used[d.pos]=(used[d.pos]||0);used[d.pos]++;
+    const st=showActual?(byPos[d.pos]||[])[k]:null;
+    let fill=COL[d.pos],tc='#fff',lab=d.pos;
+    if(st){
+      const P=st.points||0;
+      if(fvHeat){const t=CMP_THRESH[d.pos]||[99,-99];
+        if(P>=t[0]){fill='#9fe1cb';tc='#085041';}else if(P<t[1]){fill='#f5c4b3';tc='#712b13';}else{fill='#d3d1c7';tc='#2c2c2a';}
+        lab=P.toFixed(1);}
+    }
+    svg+=`<circle cx="${d.x}" cy="${d.y}" r="23" fill="${fill}"/><text x="${d.x}" y="${d.y+4}" text-anchor="middle" font-size="12" font-weight="600" fill="${tc}">${lab}</text>`;
+    if(st){
+      svg+=`<text x="${d.x}" y="${d.y+40}" text-anchor="middle" font-size="11" fill="#e6efe9">${fvName(st.pid)}</text>`;
+      if(fvHeat)svg+=`<text x="${d.x}" y="${d.y-29}" text-anchor="middle" font-size="11" fill="#9fe1cb">${d.pos}</text>`;
+    }
+  });
+  const agg=rowsForChips.find(r=>r.f===fvForm);
+  const info=showActual
+    ?`<b style="color:var(--gold)">${fvMgr}</b> · ${fvYear} · Week ${cur.week}${cur.po?' · '+(playoffRoundLabel(cur.year,cur.week)||'playoffs'):''} · <span class="mono" style="color:var(--gold)">${cur.form}</span> · ${cur.pts.toFixed(1)} pts${cur.res?` · <b style="color:${cur.res==='W'?'var(--teal)':cur.res==='L'?'var(--red,#e05a4a)':'inherit'}">${cur.res}</b>`:''}`
+    :`Template: <span class="mono" style="color:var(--gold)">${fvForm}</span>${agg?` · league-wide ${agg.avg.toFixed(1)} avg · ${agg.pct==null?'—':agg.pct.toFixed(0)+'%'} win · ${agg.n} team-weeks`:''}${cur&&cur.form!==fvForm?` <span style="color:var(--text3)">· ${fvMgr} ran ${cur.form} in ${fvYear} Week ${cur.week}</span>`:''}`;
+  const chips=rowsForChips.slice(0,10).map(r=>`<button class="yr-chip${r.f===fvForm?' active':''}" onclick="fvPickForm('${r.f}')">${r.f}</button>`).join('');
+  return `<div class="cmp-card"><div class="cmp-sec" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span>Field view</span>
+      <span style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+      <select class="f-sel" onchange="fvSetMgr(this.value)">${mgrs.map(m=>`<option${m===fvMgr?' selected':''}>${m}</option>`).join('')}</select>
+      <select class="f-sel" onchange="fvSetYear(this.value)">${years.map(y=>`<option${y===fvYear?' selected':''}>${y}</option>`).join('')}</select>
+      <select class="f-sel" onchange="fvSetWeek(this.value)">${wkGroups.map(g=>`<option value="${g.week}"${g.week===fvWeek?' selected':''}>Week ${g.week}${g.po?' (playoffs)':''}</option>`).join('')}</select>
+      <label style="font-size:0.75rem;color:var(--text2);display:flex;gap:5px;align-items:center"><input type="checkbox" id="fv-heat"${fvHeat?' checked':''} onchange="fvToggleHeat()" style="accent-color:var(--gold)"> Color by points</label></span></div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px">${chips}</div>
+    <svg viewBox="0 0 680 400" width="100%" style="display:block;border-radius:8px" role="img" aria-label="Lineup shown as a football formation">${svg}</svg>
+    <div style="font-size:0.8rem;color:var(--text2);margin-top:8px">${info}</div>
+    <div style="font-size:0.7rem;color:var(--text3);margin-top:4px">${showActual&&fvHeat?'Green: boom · gray: typical · coral: bust (per-position thresholds).':'Pick a manager, year and week to see the real lineup, or a formation to see its shape.'} Only complete lineups are listed.</div></div>`;
+}
 function fmAgg(list){
   let n=0,sum=0,w=0,l=0,t=0;
   list.forEach(g=>{n++;sum+=g.pts;if(g.res==='W')w++;else if(g.res==='L')l++;else if(g.res==='T')t++;});
@@ -6328,6 +6407,10 @@ function renderFormations(){
   const all=buildTeamWeeks(fmSel,fmMode);
   const valid=all.filter(g=>g.complete);
   const omitted=all.length-valid.length;
+  const fvValid=buildTeamWeeks(new Set(),fmMode).filter(g=>g.complete);
+  const fvBy={};fvValid.forEach(g=>{(fvBy[g.form]=fvBy[g.form]||[]).push(g);});
+  const fvRows=Object.entries(fvBy).map(([f,l])=>({f,...fmAgg(l)})).sort((a,b)=>b.n-a.n);
+  const fieldHtml=fvFieldHtml(fvValid,fvRows);
   // formation table
   const byForm={};valid.forEach(g=>{(byForm[g.form]=byForm[g.form]||[]).push(g);});
   let rows=Object.entries(byForm).map(([f,list])=>({f,...fmAgg(list)}));
@@ -6343,7 +6426,7 @@ function renderFormations(){
   const arr=c=>fmSort.col===c?(fmSort.dir<0?' ↓':' ↑'):'';
   const th=(c,t)=>`<th class="sortable-th" onclick="fmSortBy('${c}')">${t}${arr(c)}</th>`;
   const tableHtml=`<div class="tbl-wrap"><table><thead><tr>${th('f','Formation')}${th('n','Team-weeks')}<th></th>${th('avg','Avg pts')}${th('w','Record')}${th('pct','Win %')}</tr></thead>
-    <tbody>${rows.map(r=>`<tr><td class="mono" style="color:var(--gold);font-weight:600">${r.f}</td>
+    <tbody>${rows.map(r=>`<tr onclick="fvPickForm('${r.f}')" style="cursor:pointer${r.f===fvForm?';background:var(--surface3)':''}"><td class="mono" style="color:var(--gold);font-weight:600">${r.f===fvForm?'▸ ':''}${r.f}</td>
       <td class="mono">${r.n}</td><td><div style="height:9px;border-radius:5px;background:var(--surface3);width:${Math.max(3,r.n/maxN*120)}px"></div></td>
       <td class="mono">${r.avg.toFixed(1)}</td><td class="mono">${r.rec}</td><td class="mono">${r.pct==null?'—':r.pct.toFixed(0)+'%'}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">No formations meet the minimum sample.</td></tr>'}</tbody></table></div>`;
 
@@ -6397,6 +6480,7 @@ function renderFormations(){
     <div style="font-size:0.7rem;color:var(--text3);margin-top:6px">Each cell: average team points · win %, for team-weeks with that many starters at the position.</div>`;
 
   body.innerHTML=`
+    ${fieldHtml}
     <div class="cmp-card"><div class="cmp-sec">League-wide: every formation used <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--text3)">· click a column to sort · ${valid.length} complete lineups${omitted?`, ${omitted} omitted (empty slots)`:''}</span></div>${tableHtml}</div>
     <div class="cmp-two">
       <div class="cmp-card"><div class="cmp-sec">Position-group trends</div>${trends||'<div class="empty">Not enough data.</div>'}</div>
