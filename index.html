@@ -1369,6 +1369,7 @@ tr.po-row td:first-child{box-shadow:inset 3px 0 0 var(--teal)}
     <div class="panel" id="panel-draft">
       <div class="sh"><h2>League Draft</h2><span class="sh-sub">Annual rookie drafts · 2019–present</span></div>
       <div id="draft-yr-chips" class="yr-filter-row" style="margin-bottom:1rem"></div>
+      <div id="draft-heat"></div>
       <div id="draft-content"></div>
     </div>
 
@@ -8787,6 +8788,85 @@ function toggleDraftYr(yr,btn){
   renderDraft();
 }
 
+// ══════════════════════════════════════════════════════════════
+// DRAFT SLOT VALUE HEATMAP
+// ══════════════════════════════════════════════════════════════
+let dhScope='team',dhMetric='pts',dhAgg='total',dhCell=null;
+function dhSet(k,v){if(k==='scope')dhScope=v;else if(k==='metric')dhMetric=v;else dhAgg=v;dhCell=null;renderDraft();}
+function dhPick(r,c){dhCell=(dhCell&&dhCell.r===r&&dhCell.c===c)?null:{r,c};renderDraft();}
+function dhPicks(years){
+  const out=[];
+  years.forEach(yr=>{
+    const season=DB.seasons.find(s=>s.year===yr);
+    (DB.draftData[yr]||[]).filter(p=>p.source==='Draft').forEach(p=>{
+      const rosterId=season?.teams.find(t=>t.managerKey===p.mgr)?.rosterId;
+      const starts=p.pid?DB.allStarters.filter(x=>x.pid===p.pid&&x.year>=yr):[];
+      const tm=rosterId?starts.filter(x=>String(x.teamRosterId)===String(rosterId)):[];
+      const pk=(arr)=>({n:arr.length,pts:arr.reduce((a,b)=>a+(b.points||0),0)});
+      out.push({year:yr,r:Math.ceil(p.pickNo/12),c:((p.pickNo-1)%12)+1,pickNo:p.pickNo,player:p.player,pid:p.pid,pos:p.pos,mgr:p.mgr,team:pk(tm),all:pk(starts)});
+    });
+  });
+  return out;
+}
+function dhValue(list){
+  const k=dhScope==='team'?'team':'all';
+  const n=list.length;if(!n)return null;
+  const pts=list.reduce((a,p)=>a+p[k].pts,0),st=list.reduce((a,p)=>a+p[k].n,0);
+  if(dhMetric==='pps')return st?pts/st:null;
+  const tot=dhMetric==='pts'?pts:st;
+  return dhAgg==='avg'?tot/n:tot;
+}
+function renderDraftHeat(years){
+  const el=document.getElementById('draft-heat');if(!el)return;
+  const picks=dhPicks(years);
+  if(!picks.length){el.innerHTML='';return;}
+  const k=dhScope==='team'?'team':'all';
+  const maxR=Math.max(...picks.map(p=>p.r));
+  const cell={};picks.forEach(p=>{(cell[p.r+'|'+p.c]=cell[p.r+'|'+p.c]||[]).push(p);});
+  const vals=[];Object.values(cell).forEach(l=>{const v=dhValue(l);if(v!=null)vals.push(v);});
+  const lo=Math.min(...vals),hi=Math.max(...vals);
+  const fmt=v=>v==null?'—':(dhMetric==='starts'&&dhAgg==='total'?String(Math.round(v)):dhMetric==='pts'&&dhAgg==='total'?Math.round(v).toLocaleString():v.toFixed(1));
+  const bg=v=>{
+    if(v==null||hi===lo)return'transparent';
+    const t=(v-lo)/(hi-lo);
+    return t>=0.5?`rgba(42,157,143,${(0.10+0.55*(t-0.5)*2).toFixed(2)})`:`rgba(192,57,43,${(0.10+0.55*(0.5-t)*2).toFixed(2)})`;
+  };
+  const btn=(g,v,l,cur)=>`<button class="yr-chip${cur===v?' active':''}" onclick="dhSet('${g}','${v}')">${l}</button>`;
+  const head=`<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-bottom:0.8rem">
+    <span style="display:flex;gap:6px">${btn('scope','team','For drafted team',dhScope)}${btn('scope','overall','Overall',dhScope)}</span>
+    <span style="display:flex;gap:6px">${btn('metric','pts','Total points',dhMetric)}${btn('metric','starts','Total starts',dhMetric)}${btn('metric','pps','Points per start',dhMetric)}</span>
+    ${dhMetric!=='pps'?`<span style="display:flex;gap:6px">${btn('agg','total','Total',dhAgg)}${btn('agg','avg','Per pick',dhAgg)}</span>`:''}</div>`;
+  let rowsHtml='';
+  for(let r=1;r<=maxR;r++){
+    let tds='';
+    for(let c=1;c<=12;c++){
+      const l=cell[r+'|'+c]||[];const v=dhValue(l);
+      const sel=dhCell&&dhCell.r===r&&dhCell.c===c;
+      tds+=`<td onclick="dhPick(${r},${c})" title="${r}.${String(c).padStart(2,'0')} · ${l.length} pick${l.length!==1?'s':''}" style="cursor:pointer;text-align:center;padding:8px 4px;min-width:58px;background:${bg(v)};${sel?'outline:2px solid var(--gold);outline-offset:-2px;':''}">
+        <div class="mono" style="font-weight:600">${fmt(v)}</div><div class="mono" style="font-size:0.62rem;color:var(--text3)">${r}.${String(c).padStart(2,'0')} · n=${l.length}</div></td>`;
+    }
+    rowsHtml+=`<tr><td class="mono" style="color:var(--text3);font-weight:600">Rd ${r}</td>${tds}</tr>`;
+  }
+  const grid=`<div class="tbl-wrap" style="overflow-x:auto"><table style="border-collapse:separate;border-spacing:2px"><thead><tr><th></th>${Array.from({length:12},(_,i)=>`<th style="text-align:center">Pick ${i+1}</th>`).join('')}</tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
+  let drill='';
+  if(dhCell){
+    const l=(cell[dhCell.r+'|'+dhCell.c]||[]).slice().sort((a,b)=>b[k].pts-a[k].pts);
+    const nB=l.length>=6?3:1;
+    const never=l.filter(p=>p[k].n===0).length;
+    drill=`<div class="cmp-card" style="margin-top:0.8rem"><div class="cmp-sec">Slot ${dhCell.r}.${String(dhCell.c).padStart(2,'0')} · ${l.length} pick${l.length!==1?'s':''} <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--text3)">· ${never} never started${dhScope==='team'?' for the drafting team':''}</span></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Year</th><th>Pick</th><th>Player</th><th>Drafted by</th><th>Starts</th><th>Pts</th><th>Pts/start</th><th></th></tr></thead>
+      <tbody>${l.map((p,i)=>{
+        const tag=i<nB?'<span class="badge bg-teal">Boom</span>':i>=l.length-nB&&l.length>nB?'<span class="badge" style="background:rgba(192,57,43,0.18);color:#e07a6d">Bust</span>':'';
+        const nm=p.pid?`<span class="player-link" onclick="openPlayerModal('${p.pid}')">${p.player}</span>`:p.player;
+        return`<tr><td class="mono">${p.year}</td><td class="mono">${p.r}.${String(p.c).padStart(2,'0')}</td><td>${nm} <span style="color:var(--text3);font-size:0.72rem">${p.pos}</span></td><td>${p.mgr}</td>
+          <td class="mono">${p[k].n}</td><td class="mono">${p[k].pts.toFixed(1)}</td><td class="mono">${p[k].n?(p[k].pts/p[k].n).toFixed(1):'—'}</td><td>${tag}</td></tr>`;}).join('')}</tbody></table></div>
+      <div style="font-size:0.7rem;color:var(--text3);margin-top:6px">Boom = top ${nB} by points at this slot · Bust = bottom ${nB}.</div></div>`;
+  }
+  const scopeNote=dhScope==='team'?'Points and starts scored by each player for the team that drafted him':'Points and starts scored by each player for any team in the league';
+  el.innerHTML=`<div class="cmp-card" style="margin-bottom:1.5rem"><div class="cmp-sec" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px"><span>Value by draft slot</span><span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--text3)">${scopeNote} · regular season · uses the draft seasons selected above · tap a slot for its boom and bust picks</span></div>
+    ${head}${grid}
+    <div style="font-size:0.7rem;color:var(--text3);margin-top:6px">Green = high, red = low, relative to the other slots. Recent classes have had fewer weeks to score, so use Per pick or limit the seasons.</div>${drill}</div>`;
+}
 function renderDraft(){
   const el=document.getElementById('draft-content');
   // Include all draft ID years + any loaded seasons ≥ 2020 (catches 2026+)
@@ -8796,6 +8876,7 @@ function renderDraft(){
   if(!activeDraftYrs.size)activeDraftYrs=new Set(years); // numbers
   initDraftChips('draft-yr-chips',years,activeDraftYrs,'toggleDraftYr');
   const filtered=years.filter(y=>activeDraftYrs.has(y)||activeDraftYrs.has(String(y)));
+  renderDraftHeat(filtered);
   if(!filtered.length){el.innerHTML='<div class="empty">No draft seasons selected.</div>';return;}
   const pc={QB:'badge-QB',RB:'badge-RB',WR:'badge-WR',TE:'badge-TE',K:'badge-K',DEF:'badge-DEF',DST:'badge-DST',FB:'badge-RB'};
 
