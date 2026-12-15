@@ -161,6 +161,12 @@ body{font-family:var(--font-body);background:var(--bg);color:var(--text);min-hei
   -ms-overflow-style:none;scrollbar-width:none}
 .sub-pill-bar::-webkit-scrollbar{display:none}
 .sub-pill-bar:empty{display:none}
+.viewas-bar{margin-bottom:0.9rem}
+.viewas-row{display:flex;align-items:center;gap:10px;font-size:0.72rem;letter-spacing:0.1em;text-transform:uppercase;color:var(--text3)}
+.viewas-row select{flex:0 1 260px;min-width:0}
+.viewas-ban{display:flex;justify-content:space-between;align-items:center;gap:10px;background:rgba(212,168,67,0.14);color:var(--gold);border:1px solid rgba(212,168,67,0.35);border-radius:8px;padding:8px 12px;font-size:0.82rem;margin-bottom:8px}
+.viewas-ban button{background:transparent;color:var(--gold);border:1px solid var(--gold);border-radius:6px;padding:3px 10px;font-size:0.74rem;cursor:pointer;white-space:nowrap}
+@media(max-width:700px){.viewas-row{flex-wrap:nowrap}.viewas-row select{flex:1 1 auto}}
 .sub-pill{background:none;border:1px solid var(--border2);border-radius:20px;
   color:var(--text2);font-size:0.72rem;padding:4px 12px;cursor:pointer;
   white-space:nowrap;flex-shrink:0;font-family:var(--font-body);transition:all 0.12s}
@@ -1103,9 +1109,10 @@ tr.po-row td:first-child{box-shadow:inset 3px 0 0 var(--teal)}
 
     <!-- PLAYOFFS -->
     <div class="panel" id="panel-playoffs">
-      <div class="sh"><h2>Playoffs</h2><span class="sh-sub">2019–2025 · Docile Cup brackets</span></div>
+      <div class="sh"><h2>Playoffs</h2><span class="sh-sub">Docile Cup brackets</span></div>
       <div id="playoff-content"></div>
-      <div class="sh" style="margin-top:2rem"><h2>All-Time Playoff Standings</h2></div>
+      <div class="sh" style="margin-top:2rem"><h2>Playoff Standings</h2><span class="sh-sub">Docile Cup bracket games · 2014–present</span></div>
+      <div id="psd-chips" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:0.8rem"></div>
       <div class="tbl-wrap"><table>
         <thead><tr>
           <th>#</th><th>Manager</th>
@@ -4331,8 +4338,41 @@ const PS_PAGE_SIZE=50;
 
 // Playoff week schedule by year
 function getPlayoffWeeks(year){
-  if(year<=2020)return[14,15,16];    // 2019, 2020
+  if(year<=2020)return[14,15,16];    // 2014-2020
   return[15,16,17];                   // 2021-present
+}
+// Pre-dynasty (ESPN, 2014-2018) playoff games, from the verified PLAYOFF_RESULTS. Same shape as a regular matchup.
+function espnPlayoffGames(){
+  const out=[];
+  PLAYOFF_RESULTS.filter(p=>p.year<2019).forEach(p=>p.rounds.forEach((rd,ri)=>rd.games.forEach(g=>{
+    out.push({year:p.year,week:getPlayoffWeeks(p.year)[ri],round:rd.round,w:g.w,ws:g.ws,l:g.l,ls:g.ls});
+  })));
+  return out;
+}
+// Every counted playoff game, all eras: {year,week,round,w,ws,l,ls}. Hardcoded results first;
+// seasons without them (the live postseason) come from the Sleeper bracket and finished matchups.
+function allPlayoffGames(){
+  const out=[];
+  PLAYOFF_RESULTS.forEach(p=>p.rounds.forEach((rd,ri)=>rd.games.forEach(g=>{
+    out.push({year:p.year,week:getPlayoffWeeks(p.year)[ri],round:rd.round,w:g.w,ws:g.ws,l:g.l,ls:g.ls});
+  })));
+  (DB.seasons||[]).filter(se=>!PLAYOFF_RESULTS.some(p=>p.year===se.year)).forEach(se=>{
+    getPlayoffWeeks(se.year).forEach((wk,ri)=>{
+      const byId={};(se.matchupsByWeek?.[wk]||[]).forEach(m=>{(byId[m.matchup_id]=byId[m.matchup_id]||[]).push(m);});
+      Object.values(byId).forEach(pair=>{
+        if(pair.length!==2)return;
+        const [a,b]=pair;
+        if(!(a.points>0&&b.points>0))return;
+        if(!isPlayoffParticipant(se.year,wk,a.roster_id,se)||!isPlayoffParticipant(se.year,wk,b.roster_id,se))return;
+        const ta=se.teams.find(t=>t.rosterId===a.roster_id),tb=se.teams.find(t=>t.rosterId===b.roster_id);
+        if(!ta||!tb)return;
+        const aw=a.points>=b.points;
+        out.push({year:se.year,week:wk,round:playoffRoundLabel(se.year,wk),
+          w:aw?ta.managerKey:tb.managerKey,ws:aw?a.points:b.points,l:aw?tb.managerKey:ta.managerKey,ls:aw?b.points:a.points});
+      });
+    });
+  });
+  return out;
 }
 
 // Which roster IDs were in the championship bracket for a given year?
@@ -5474,6 +5514,15 @@ function renderH2H(){
     gameRows.push({year:yr,week:wk,pt1,pt2,winner:tie?'Tie':pt1>pt2?t1:t2});
   });
 
+  // ESPN-era playoff games (from the verified bracket results)
+  espnPlayoffGames().forEach(g=>{
+    const isMatch=(g.w===t1&&g.l===t2)||(g.w===t2&&g.l===t1);
+    if(!isMatch)return;
+    const pt1=g.w===t1?g.ws:g.ls, pt2=g.w===t2?g.ws:g.ls;
+    if(pt1>pt2){t1w++;p1++;}else if(pt2>pt1){t2w++;p2++;}else{ties++;pT++;}
+    gameRows.push({year:g.year,week:g.week,pt1,pt2,winner:pt1>pt2?t1:pt2>pt1?t2:'Tie',po:true});
+  });
+
   // Sleeper era
   const seasons=getSeasons();
   seasons.forEach(s=>{
@@ -5595,29 +5644,62 @@ function renderPlayoffs(){
   renderPlayoffStandings();
 }
 
+let psdSel=new Set();
+function psdYears(){return[...new Set(allPlayoffGames().map(g=>g.year))].sort((a,b)=>a-b);}
+function psdPreset(v){
+  const ys=psdYears();
+  psdSel.clear();
+  if(v==='redraft')ys.filter(y=>y<=2018).forEach(y=>psdSel.add(String(y)));
+  else if(v==='dynasty')ys.filter(y=>y>=2019).forEach(y=>psdSel.add(String(y)));
+  renderPlayoffStandings();
+}
+function psdToggle(y){const k=String(y);if(psdSel.has(k))psdSel.delete(k);else psdSel.add(k);renderPlayoffStandings();}
+function psdMatches(ys,pred){return ys.length>0&&psdSel.size===ys.filter(pred).length&&ys.filter(pred).every(y=>psdSel.has(String(y)));}
 function renderPlayoffStandings(){
   const body=document.getElementById('playoff-standings-body');
   if(!body)return;
+  const ys=psdYears();
+  const chipsEl=document.getElementById('psd-chips');
+  if(chipsEl){
+    const chip=(label,fn,on,title)=>`<button class="yr-chip${on?' active':''}"${title?` title="${title}"`:''} onclick="${fn}">${label}</button>`;
+    const allOn=psdSel.size===0||psdSel.size===ys.length;
+    const redOn=psdMatches(ys,y=>y<=2018)&&ys.some(y=>y<=2018);
+    const dynOn=psdMatches(ys,y=>y>=2019)&&ys.some(y=>y>=2019);
+    chipsEl.innerHTML=chip(`All-time · ${ys[0]}–present`,"psdPreset('all')",allOn&&!redOn&&!dynOn)
+      +chip('Redraft only · 2014–2018',"psdPreset('redraft')",redOn,'ESPN era')
+      +chip('Dynasty only · 2019–present',"psdPreset('dynasty')",dynOn,'Sleeper era')
+      +ys.map(y=>chip(y,`psdToggle(${y})`,psdSel.has(String(y)))).join('')
+      +`<span style="font-size:0.72rem;color:var(--text3);align-self:center;margin-left:4px">tap several seasons to combine them</span>`;
+  }
+  const inSel=y=>psdSel.size===0||psdSel.has(String(y));
+  const m={};
+  allPlayoffGames().filter(g=>inSel(g.year)).forEach(g=>{
+    [[g.w,g.ws,1],[g.l,g.ls,0]].forEach(([k,sc,win])=>{
+      const x=m[k]||(m[k]={mgr:k,w:0,l:0,total:0});
+      x.total+=sc||0;if(win)x.w++;else x.l++;
+    });
+  });
+  const rows=Object.values(m).map(r=>({...r,avg:r.total/((r.w+r.l)||1)}));
   const col=playoffsSort.col, dir=playoffsSort.dir;
-  const sorted=[...PLAYOFF_STANDINGS].sort((a,b)=>{
+  rows.sort((a,b)=>{
     const g1=a.w+a.l, g2=b.w+b.l;
     const pct1=g1?a.w/g1:0, pct2=g2?b.w/g2:0;
     let v=0;
-    if(col==='wl') v=a.w-b.w;
+    if(col==='wl') v=a.w-b.w||(pct1-pct2);
     else if(col==='pct') v=pct1-pct2;
     else if(col==='avg') v=a.avg-b.avg;
     else if(col==='total') v=a.total-b.total;
-    return v*dir; // dir=-1 → descending
+    return v*dir;
   });
-  body.innerHTML=sorted.map((r,i)=>{
+  body.innerHTML=rows.map((r,i)=>{
     const g=r.w+r.l; const pct=g?(r.w/g*100).toFixed(0):0;
     return`<tr><td class="rank">${i+1}</td>
       <td><div class="tcell"><div class="av">${getInitials(r.mgr)}</div><span style="font-weight:500">${r.mgr}</span></div></td>
       <td class="mono">${r.w}–${r.l}</td>
       <td class="mono">${pct}%</td>
       <td class="mono">${r.avg.toFixed(2)}</td>
-      <td class="mono">${r.total.toLocaleString()}</td></tr>`;
-  }).join('');
+      <td class="mono">${r.total.toLocaleString(undefined,{maximumFractionDigits:2})}</td></tr>`;
+  }).join('')||'<tr><td colspan="6" class="empty">No playoff games in the selected seasons.</td></tr>';
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -6148,7 +6230,56 @@ function setSection(section){
   else{switchTab(SECTIONS[section][0]);}
 }
 
+// ══════════════════════════════════════════════════════════════
+// VIEW AS ANOTHER TEAM (My Team pages)
+// ══════════════════════════════════════════════════════════════
+let viewAs=null;            // managerKey being viewed; null = the signed-in team
+let _idBackup=null;
+const _realSleeperToManagerKey=sleeperToManagerKey;
+function realMyKey(){return _realSleeperToManagerKey(DB.username)||DB.username;}
+function applyView(k){
+  if(!_idBackup){
+    _idBackup={seasons:DB.seasons.map(se=>({se,rid:se.myRosterId,isMe:se.teams.map(t=>t.isMe)})),starters:DB.myStarters};
+  }
+  if(!k||k===realMyKey()){
+    _idBackup.seasons.forEach(b=>{b.se.myRosterId=b.rid;b.se.teams.forEach((t,i)=>{t.isMe=b.isMe[i];});});
+    DB.myStarters=_idBackup.starters;
+    window.sleeperToManagerKey=_realSleeperToManagerKey;
+    return;
+  }
+  DB.seasons.forEach(se=>{
+    const t=se.teams.find(x=>x.managerKey===k);
+    se.myRosterId=t?t.rosterId:null;
+    se.teams.forEach(x=>{x.isMe=!!t&&x.rosterId===t.rosterId;});
+  });
+  DB.myStarters=DB.allStarters.filter(x=>x.managerKey===k);
+  window.sleeperToManagerKey=function(n){return n===DB.username?k:_realSleeperToManagerKey(n);};
+}
+function viewManagers(){
+  const latest=[...DB.seasons].sort((a,b)=>b.year-a.year)[0];
+  const set=new Set((latest?latest.teams:[]).map(t=>t.managerKey).filter(k=>k&&k!=='Colton'));
+  const me=realMyKey();if(me&&me!=='Colton')set.add(me);
+  return[...set].sort((a,b)=>a.localeCompare(b));
+}
+function setViewAs(v){
+  viewAs=(v&&v!==realMyKey())?v:null;
+  switchTab(activeTab);
+}
+function renderViewBars(tabName){
+  SECTIONS.myteam.forEach(t=>{
+    const p=document.getElementById('panel-'+t);if(!p)return;
+    let bar=p.querySelector(':scope > .viewas-bar');
+    if(!bar){bar=document.createElement('div');bar.className='viewas-bar';p.insertBefore(bar,p.firstChild);}
+    if(t!==tabName)return;
+    const me=realMyKey();
+    const cur=viewAs||me;
+    const opts=viewManagers().map(m=>`<option value="${m}"${m===cur?' selected':''}>${m}${m===me?' (you)':''}</option>`).join('');
+    bar.innerHTML=(viewAs?`<div class="viewas-ban"><span>Viewing <b>${viewAs}</b>'s team</span><button onclick="setViewAs(null)">Back to mine</button></div>`:'')
+      +`<label class="viewas-row"><span>Team</span><select class="f-sel" onchange="setViewAs(this.value)">${opts}</select></label>`;
+  });
+}
 function switchTab(name){
+  applyView(SECTIONS.myteam.includes(name)?viewAs:null);
   activeTab=name;
   TABS.forEach(t=>{
     const p=document.getElementById('panel-'+t);
@@ -6193,6 +6324,7 @@ function switchTab(name){
   if(name==='myprobowl')renderMyProbowl();
   if(name==='mytimeline')renderMyTimeline();
   if(name==='mynfl')renderMyNfl();
+  renderViewBars(name);
 }
 
 
@@ -8325,6 +8457,10 @@ function renderMyH2H(){
   ESPN_DATA.matchups.forEach(([yr,wk,w,sw,sl,l,tie])=>{
     if(w===myKey)addGame(l,sw,sl,tie);
     else if(l===myKey)addGame(w,sl,sw,tie);
+  });
+  espnPlayoffGames().forEach(g=>{
+    if(g.w===myKey)addGame(g.l,g.ws,g.ls,false,true);
+    else if(g.l===myKey)addGame(g.w,g.ls,g.ws,false,true);
   });
 
   // Sleeper era
