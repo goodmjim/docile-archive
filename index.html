@@ -4025,10 +4025,12 @@ function buildPlayerGraphData(){
   });
 
   // POTG/POTW counts
-  const pgData=computePotgData('all');
+  // Every entry is a POTG (weeks that were also POTW included); POTW is the subset.
+  // Honors the season filter, like starts and points do.
+  const pgData=computePotgData('all').filter(e=>pgActiveSeasons.has('ALL')||pgActiveSeasons.has(e.year));
   pgData.forEach(e=>{
     if(!byPid[e.pid])return;
-    if(e.type==='POTG')byPid[e.pid].potg++;
+    byPid[e.pid].potg++;
     if(e.type==='POTW')byPid[e.pid].potw++;
   });
 
