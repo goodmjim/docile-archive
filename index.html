@@ -1572,6 +1572,12 @@ const ALL_DOCILE = {
     t2:{QB:'[NE] Drake Maye,259.58',RB1:'[ATL] Bijan Robinson,264.30',RB2:'[BUF] James Cook,234.50',WR1:'[DAL] George Pickens,245.90',WR2:"[CIN] Ja'Marr Chase,223.20",TE:'[LV] Brock Bowers,153.10',FLEX1:'[DET] Amon-Ra St. Brown,218.30',FLEX2:'[LAR] Davante Adams,211.80',SF:'[DAL] Dak Prescott,259.28',K:'[LAC] Cameron Dicker,150.30',DEF:'[SEA] Seattle Seahawks,104.00',total:2324.26},
     t3:{QB:'[PHI] Jalen Hurts,247.86',RB1:'[DAL] Javonte Williams,210.00',RB2:'[GB] Josh Jacobs,207.80',WR1:'[NO] Chris Olave,184.80',WR2:'[PHI] AJ Brown,177.90',TE:'[KC] Travis Kelce,145.70',FLEX1:'[LAR] Kyren Williams,202.90',FLEX2:'[BAL] Derrick Henry,188.50',SF:'[LAR] Matthew Stafford,245.56',K:'[PIT] Chris Boswell,123.80',DEF:'[DEN] Denver Broncos,101.00',total:2035.82},
     rookie:{QB:'[NYG] Jaxson Dart,173.94',RB1:'[LV] Ashton Jeanty,183.40',RB2:'[NE] TreVeyon Henderson,148.40',WR1:'[CAR] Tetairoa McMillan,175.60',WR2:'[TB] Emeka Egbuka,149.90',TE:'[IND] Tyler Warren,133.90',FLEX1:'[NYG] Cam Skattebo,127.70',FLEX2:'[DEN] RJ Harvey,124.10',SF:'[CLE] Quinshon Judkins,93.10',K:'[BAL] Tyler Loop,98.80',DEF:'N/A',total:1408.84}
+  },
+  2026:{
+    t1:{QB:"Joe Burrow,296.3",RB1:"Jahmyr Gibbs,352.9",RB2:"Chuba Hubbard,303.5",WR1:"Jaxon Smith-Njigba,337.3",WR2:"CeeDee Lamb,293.5",TE:"Trey McBride,218.4",FLEX1:"Christian McCaffrey,284.7",FLEX2:"Amon-Ra St. Brown,257.0",SF:"Josh Allen,295.5",K:"Ka'imi Fairbairn,151.4",DEF:"Minnesota Vikings,118.0",total:2908.5},
+    t2:{QB:"Brock Purdy,274.0",RB1:"Bijan Robinson,253.6",RB2:"James Cook III,247.8",WR1:"Ja'Marr Chase,248.6",WR2:"Christian Watson,237.2",TE:"Isaiah Likely,175.5",FLEX1:"Bucky Irving,238.4",FLEX2:"Javonte Williams,232.3",SF:"Dak Prescott,271.1",K:"Spencer Shrader,131.0",DEF:"Kansas City Chiefs,108.0",total:2417.5},
+    t3:{QB:"Jordan Love,257.5",RB1:"Jonathan Taylor,229.0",RB2:"Kenneth Walker III,225.9",WR1:"Chris Olave,216.0",WR2:"Drake London,204.7",TE:"Travis Kelce,170.2",FLEX1:"Tetairoa McMillan,204.3",FLEX2:"Ashton Jeanty,203.9",SF:"Bryce Young,239.2",K:"Brandon Aubrey,119.1",DEF:"Los Angeles Rams,91.0",total:2160.8},
+    rookie:{QB:"Fernando Mendoza,59.1",RB1:"Jonah Coleman,116.5",RB2:"Emmett Johnson,94.8",WR1:"Carnell Tate,167.1",WR2:"KC Concepcion,134.3",TE:"N/A",FLEX1:"Denzel Boston,53.1",FLEX2:"Makai Lemon,34.6",SF:"Jeremiyah Love,31.5",K:"Trey Smack,75.4",DEF:"N/A",total:766.4}
   }
 };
 
@@ -4048,12 +4054,13 @@ function buildPlayerGraphData(){
   // All-Docile counts — check each year's players
   Object.entries(ALL_DOCILE).forEach(([yr,data])=>{
     if(!data)return;
-    // ALL_DOCILE entries have positions with player arrays
-    Object.values(data).forEach(entry=>{
-      if(!entry)return;
-      const pname=(typeof entry==='string'?entry:entry.player||entry.name||'');
-      const pid=lookupPid(pname);
-      if(pid&&byPid[pid])byPid[pid].alldocile++;
+    // Each tier (1st-3rd team) is {slot:'[TEAM] Name,pts'}; count every selection (rookie team excluded)
+    ['t1','t2','t3'].forEach(tier=>{
+      Object.entries(data[tier]||{}).forEach(([slot,val])=>{
+        if(slot==='total'||!val||val==='N/A'||typeof val!=='string')return;
+        const pid=lookupPid(fdParse(val));
+        if(pid&&byPid[pid])byPid[pid].alldocile++;
+      });
     });
   });
 
@@ -6017,18 +6024,18 @@ function _renderDocileList(){
   const renderTeam=(team,label,cls)=>{
     if(!team)return'';
     const rows=positions.filter(p=>team[p]&&team[p]!=='N/A').map(p=>{
-      const parts=team[p].split(',');const raw=parts[0].trim();const pts=parseFloat(parts[1])||0;
+      const parts=team[p].split(',');const raw=parts[0].trim();const pts=parseFloat(parts[1]);
       const playerName=raw.replace(/^\[[^\]]+\]\s*/,'').trim();
       const pid=lookupPid(playerName);
       const nameHtml=pid?`<span class="player-link" onclick="openPlayerModal('${pid}')">${playerName}</span>`:playerName;
       return`<div class="docile-row"><div class="docile-pos">${posLabels[p]}</div>
         <div><div class="docile-player">${nameHtml}</div></div>
-        <div class="docile-pts">${pts.toFixed(1)}</div></div>`;
+        <div class="docile-pts">${isNaN(pts)?'—':pts.toFixed(1)}</div></div>`;
     }).join('');
     return`<div class="docile-team">
       <div class="docile-team-hdr">
         <span class="docile-team-title ${cls}">${label}</span>
-        <span class="docile-team-pts">${team.total?.toLocaleString()} pts</span>
+        <span class="docile-team-pts">${team.total?team.total.toLocaleString()+' pts':''}</span>
       </div>${rows}
     </div>`;
   };
@@ -6055,6 +6062,7 @@ function fdShort(name,isDef){
   return p[0][0]+'. '+p.slice(1).join(' ').slice(0,11);
 }
 function fdItem(slot,name,pts,owner){
+  if(typeof pts!=='number'||isNaN(pts))pts=null;
   const pid=lookupPid(name);
   let pos=pid?posOfPid(pid):null;
   if(!pos||pos==='?'||!FD_COL[pos])pos=({QB:'QB',SF:'QB',K:'K',DEF:'DEF',TE:'TE',FLEX:'WR'})[slot.replace(/\d/g,'')]||slot.replace(/\d/g,'');
@@ -6075,8 +6083,8 @@ function fdCuts(){
     const team=d[t];if(!team)return;
     Object.entries(team).forEach(([slot,val])=>{
       if(slot==='total'||!val||val==='N/A')return;
-      const it=fdItem(slot,fdParse(val),parseFloat(String(val).split(',')[1])||0);
-      (by[it.pos]=by[it.pos]||[]).push(it.pts);
+      const it=fdItem(slot,fdParse(val),parseFloat(String(val).split(',')[1]));
+      if(it.pts!=null)(by[it.pos]=by[it.pos]||[]).push(it.pts);
     });
   }));
   _fdCuts={};
@@ -6091,7 +6099,7 @@ function fdTier(item,kind){
 function fdSvg(items,heat,photo,kind,uid){
   const {dots}=fdLayout(items);
   const pool={};items.forEach(i=>{(pool[i.pos]=pool[i.pos]||[]).push(i);});
-  Object.values(pool).forEach(a=>a.sort((x,y)=>y.pts-x.pts));
+  Object.values(pool).forEach(a=>a.sort((x,y)=>(y.pts||0)-(x.pts||0)));
   const used={};let ci=0;
   let svg='<rect width="680" height="400" rx="8" fill="#1d3a29"/>';
   for(let y=50;y<400;y+=50)svg+=`<line x1="0" y1="${y}" x2="680" y2="${y}" stroke="#2f5a42" stroke-width="0.8"/>`;
@@ -6100,19 +6108,20 @@ function fdSvg(items,heat,photo,kind,uid){
   dots.forEach(d=>{
     const k=used[d.pos]=(used[d.pos]||0);used[d.pos]++;
     const it=(pool[d.pos]||[])[k];if(!it)return;
-    let fill=FD_COL[d.pos],tc='#fff',lab=heat?it.pts.toFixed(1):d.pos,hc=null;
-    if(heat){const t=fdTier(it,kind);
+    const hasP=it.pts!=null,hot=heat&&hasP;
+    let fill=FD_COL[d.pos],tc='#fff',lab=hot?it.pts.toFixed(1):d.pos,hc=null;
+    if(hot){const t=fdTier(it,kind);
       if(t==='boom'){fill='#9fe1cb';tc='#085041';}else if(t==='bust'){fill='#f5c4b3';tc='#712b13';}else{fill='#d3d1c7';tc='#2c2c2a';}
       hc=fill;}
-    svg+=`<g><title>${it.name} · ${it.pts.toFixed(1)}${it.owner?' · '+it.owner:''}</title><circle cx="${d.x}" cy="${d.y}" r="${photo?25:23}" fill="${fill}"/>`;
+    svg+=`<g><title>${it.name}${hasP?' · '+it.pts.toFixed(1):''}${it.owner?' · '+it.owner:''}</title><circle cx="${d.x}" cy="${d.y}" r="${photo?25:23}" fill="${fill}"/>`;
     if(photo){
       const url=it.pid?(d.pos==='DEF'?`https://sleepercdn.com/images/team_logos/nfl/${String(it.pid).toLowerCase()}.png`:`https://sleepercdn.com/content/nfl/players/thumb/${it.pid}.jpg`):null;
       if(url){const id=`fdc${uid}_${ci++}`;
         svg+=`<clipPath id="${id}"><circle cx="${d.x}" cy="${d.y}" r="22"/></clipPath><image href="${url}" x="${d.x-22}" y="${d.y-22}" width="44" height="44" clip-path="url(#${id})" preserveAspectRatio="xMidYMid slice" onerror="this.remove()"/>`;}
-      svg+=`<text x="${d.x}" y="${d.y-31}" text-anchor="middle" font-size="12" font-weight="600" fill="${hc||'#e6efe9'}">${it.pts.toFixed(1)}</text>`;
+      svg+=`<text x="${d.x}" y="${d.y-31}" text-anchor="middle" font-size="12" font-weight="600" fill="${hc||'#e6efe9'}">${hasP?it.pts.toFixed(1):d.pos}</text>`;
     }else{
       svg+=`<text x="${d.x}" y="${d.y+4}" text-anchor="middle" font-size="12" font-weight="600" fill="${tc}">${lab}</text>`;
-      if(heat)svg+=`<text x="${d.x}" y="${d.y-29}" text-anchor="middle" font-size="11" fill="#9fe1cb">${d.pos}</text>`;
+      if(hot)svg+=`<text x="${d.x}" y="${d.y-29}" text-anchor="middle" font-size="11" fill="#9fe1cb">${d.pos}</text>`;
     }
     svg+=`<text x="${d.x}" y="${d.y+40}" text-anchor="middle" font-size="11" fill="#e6efe9">${it.short}</text></g>`;
   });
@@ -6132,12 +6141,12 @@ function adToggleHeat(){adHeat=document.getElementById('ad-heat').checked;render
 function adTogglePhoto(){adPhoto=document.getElementById('ad-photo').checked;renderDocile();}
 function adItems(team){
   return ['QB','RB1','RB2','WR1','WR2','TE','FLEX1','FLEX2','SF','K','DEF'].filter(p=>team[p]&&team[p]!=='N/A')
-    .map(p=>fdItem(p,fdParse(team[p]),parseFloat(String(team[p]).split(',')[1])||0));
+    .map(p=>fdItem(p,fdParse(team[p]),parseFloat(String(team[p]).split(',')[1])));
 }
 function renderDocile(){
   const sel=document.getElementById('docile-yr-sel');
   const yrs=Object.keys(ALL_DOCILE).map(Number).sort((a,b)=>b-a);
-  if(sel&&sel.options.length!==yrs.length){const keep=sel.value;sel.innerHTML=yrs.map(y=>`<option value="${y}">${y}</option>`).join('');sel.value=yrs.includes(+keep)?keep:yrs[0];}
+  if(sel&&(!window._adInit||sel.options.length!==yrs.length)){const keep=window._adInit?sel.value:'';window._adInit=true;sel.innerHTML=yrs.map(y=>`<option value="${y}">${y}</option>`).join('');sel.value=yrs.includes(+keep)?keep:yrs[0];}
   const yr=parseInt(sel.value);const data=ALL_DOCILE[yr];const el=document.getElementById('docile-content');
   const vbtn=(v,l)=>`<button class="yr-chip${adView===v?' active':''}" onclick="adSetView('${v}')">${l}</button>`;
   let bar=`<div style="display:flex;gap:6px;margin-bottom:0.8rem">${vbtn('list','List')}${vbtn('field','Field view')}</div>`;
@@ -6152,7 +6161,7 @@ function renderDocile(){
       <div style="display:flex;gap:12px;flex-wrap:wrap">${fdToggles('adToggleHeat','adTogglePhoto',adHeat,adPhoto,'ad')}</div></div>
     ${fdSvg(items,adHeat,adPhoto,'season','ad')}
     <div style="font-size:0.8rem;color:var(--text2);margin-top:8px">${yr} All-Docile ${AD_LABELS[adTeam]} · ${team.total?team.total.toLocaleString():'—'} pts</div>
-    <div style="font-size:0.7rem;color:var(--text3);margin-top:4px">${adHeat?'Green: top third of all-time selections at that position · gray: middle · coral: bottom third. ':''}FLEX and superflex players are placed by their real position.</div></div>`;
+    <div style="font-size:0.7rem;color:var(--text3);margin-top:4px">${items.every(i=>i.pts==null)?'Season points are not entered for this class yet, so colors by points are off. ':(adHeat?'Green: top third of all-time selections at that position · gray: middle · coral: bottom third. ':'')}FLEX and superflex players are placed by their real position.</div></div>`;
 }
 
 // ── Pro Bowl field view
