@@ -1171,6 +1171,7 @@ tr.po-row td:first-child{box-shadow:inset 3px 0 0 var(--teal)}
     <div class="panel" id="panel-probowl">
       <div class="sh"><h2>Pro Bowl</h2><span class="sh-sub">Annual all-star game · Week 18</span></div>
       <div id="probowl-content"></div>
+      <div id="probowl-field"></div>
       <div class="sh" style="margin-top:2rem"><h2>All-Time Pro Bowl Leaders</h2></div>
       <div class="tbl-wrap"><table>
         <thead><tr>
@@ -6004,7 +6005,7 @@ function renderAwards(){
 // ══════════════════════════════════════════════════════════════
 // RENDER: ALL-DOCILE
 // ══════════════════════════════════════════════════════════════
-function renderDocile(){
+function _renderDocileList(){
   const yr=parseInt(document.getElementById('docile-yr-sel').value);
   const data=ALL_DOCILE[yr];const el=document.getElementById('docile-content');
   if(!data){el.innerHTML='<div class="empty">No data for this year.</div>';return;}
@@ -6038,9 +6039,149 @@ function renderDocile(){
 }
 
 // ══════════════════════════════════════════════════════════════
+// FIELD VIEW for All-Docile and Pro Bowl rosters
+// ══════════════════════════════════════════════════════════════
+const FD_COL={QB:'#7c6fe0',RB:'#1d9e75',WR:'#d85a30',TE:'#ba7517',K:'#888780',DEF:'#378add'};
+function fdParse(raw){ // '[BAL] Lamar Jackson,328.98' or '[BAL] Lamar Jackson'
+  const nm=String(raw||'').split(',')[0].replace(/^\[[^\]]+\]\s*/,'').trim();
+  return nm;
+}
+function fdShort(name,isDef){
+  if(isDef)return name.split(' ').slice(-1)[0];
+  const p=name.split(' ');if(p.length<2)return name.slice(0,12);
+  return p[0][0]+'. '+p.slice(1).join(' ').slice(0,11);
+}
+function fdItem(slot,name,pts,owner){
+  const pid=lookupPid(name);
+  let pos=pid?posOfPid(pid):null;
+  if(!pos||pos==='?'||!FD_COL[pos])pos=({QB:'QB',SF:'QB',K:'K',DEF:'DEF',TE:'TE',FLEX:'WR'})[slot.replace(/\d/g,'')]||slot.replace(/\d/g,'');
+  if(!FD_COL[pos])pos='WR';
+  return{slot,pos,name,pid,pts,owner:owner||'',short:fdShort(name,pos==='DEF')};
+}
+function fdLayout(items){
+  const c={QB:0,RB:0,WR:0,TE:0};items.forEach(i=>{if(c[i.pos]!==undefined)c[i.pos]++;});
+  const f=`${c.QB}-${c.RB}-${c.WR}-${c.TE}`;
+  return{form:f,dots:fvLayout(f)};
+}
+// 'boom' / 'mid' / 'bust' for one item. Pro Bowl = single-game thresholds; All-Docile = tertiles of every selection at that position.
+let _fdCuts=null;
+function fdCuts(){
+  if(_fdCuts)return _fdCuts;
+  const by={};
+  Object.values(ALL_DOCILE).forEach(d=>['t1','t2','t3','rookie'].forEach(t=>{
+    const team=d[t];if(!team)return;
+    Object.entries(team).forEach(([slot,val])=>{
+      if(slot==='total'||!val||val==='N/A')return;
+      const it=fdItem(slot,fdParse(val),parseFloat(String(val).split(',')[1])||0);
+      (by[it.pos]=by[it.pos]||[]).push(it.pts);
+    });
+  }));
+  _fdCuts={};
+  Object.entries(by).forEach(([p,a])=>{a.sort((x,y)=>x-y);_fdCuts[p]=[a[Math.floor(a.length/3)],a[Math.floor(a.length*2/3)]];});
+  return _fdCuts;
+}
+function fdTier(item,kind){
+  if(kind==='game'){const t=CMP_THRESH[item.pos]||[99,-99];return item.pts>=t[0]?'boom':item.pts<t[1]?'bust':'mid';}
+  const c=fdCuts()[item.pos];if(!c)return'mid';
+  return item.pts>=c[1]?'boom':item.pts<c[0]?'bust':'mid';
+}
+function fdSvg(items,heat,photo,kind,uid){
+  const {dots}=fdLayout(items);
+  const pool={};items.forEach(i=>{(pool[i.pos]=pool[i.pos]||[]).push(i);});
+  Object.values(pool).forEach(a=>a.sort((x,y)=>y.pts-x.pts));
+  const used={};let ci=0;
+  let svg='<rect width="680" height="400" rx="8" fill="#1d3a29"/>';
+  for(let y=50;y<400;y+=50)svg+=`<line x1="0" y1="${y}" x2="680" y2="${y}" stroke="#2f5a42" stroke-width="0.8"/>`;
+  svg+='<line x1="0" y1="150" x2="680" y2="150" stroke="#9fe1cb" stroke-width="1.5" stroke-dasharray="6 4"/>';
+  [280,310,340,370,400].forEach(x=>{svg+=`<circle cx="${x}" cy="150" r="9" fill="#5f5e5a"/>`;});
+  dots.forEach(d=>{
+    const k=used[d.pos]=(used[d.pos]||0);used[d.pos]++;
+    const it=(pool[d.pos]||[])[k];if(!it)return;
+    let fill=FD_COL[d.pos],tc='#fff',lab=heat?it.pts.toFixed(1):d.pos,hc=null;
+    if(heat){const t=fdTier(it,kind);
+      if(t==='boom'){fill='#9fe1cb';tc='#085041';}else if(t==='bust'){fill='#f5c4b3';tc='#712b13';}else{fill='#d3d1c7';tc='#2c2c2a';}
+      hc=fill;}
+    svg+=`<g><title>${it.name} · ${it.pts.toFixed(1)}${it.owner?' · '+it.owner:''}</title><circle cx="${d.x}" cy="${d.y}" r="${photo?25:23}" fill="${fill}"/>`;
+    if(photo){
+      const url=it.pid?(d.pos==='DEF'?`https://sleepercdn.com/images/team_logos/nfl/${String(it.pid).toLowerCase()}.png`:`https://sleepercdn.com/content/nfl/players/thumb/${it.pid}.jpg`):null;
+      if(url){const id=`fdc${uid}_${ci++}`;
+        svg+=`<clipPath id="${id}"><circle cx="${d.x}" cy="${d.y}" r="22"/></clipPath><image href="${url}" x="${d.x-22}" y="${d.y-22}" width="44" height="44" clip-path="url(#${id})" preserveAspectRatio="xMidYMid slice" onerror="this.remove()"/>`;}
+      svg+=`<text x="${d.x}" y="${d.y-31}" text-anchor="middle" font-size="12" font-weight="600" fill="${hc||'#e6efe9'}">${it.pts.toFixed(1)}</text>`;
+    }else{
+      svg+=`<text x="${d.x}" y="${d.y+4}" text-anchor="middle" font-size="12" font-weight="600" fill="${tc}">${lab}</text>`;
+      if(heat)svg+=`<text x="${d.x}" y="${d.y-29}" text-anchor="middle" font-size="11" fill="#9fe1cb">${d.pos}</text>`;
+    }
+    svg+=`<text x="${d.x}" y="${d.y+40}" text-anchor="middle" font-size="11" fill="#e6efe9">${it.short}</text></g>`;
+  });
+  return `<svg viewBox="0 0 680 400" width="100%" style="display:block;border-radius:8px" role="img" aria-label="Roster shown as a football formation">${svg}</svg>`;
+}
+function fdToggles(fnHeat,fnPhoto,heat,photo,idp){
+  return `<label style="font-size:0.75rem;color:var(--text2);display:flex;gap:5px;align-items:center"><input type="checkbox" id="${idp}-heat"${heat?' checked':''} onchange="${fnHeat}()" style="accent-color:var(--gold)"> Color by points</label>
+    <label style="font-size:0.75rem;color:var(--text2);display:flex;gap:5px;align-items:center"><input type="checkbox" id="${idp}-photo"${photo?' checked':''} onchange="${fnPhoto}()" style="accent-color:var(--gold)"> Player photos</label>`;
+}
+
+// ── All-Docile field view
+let adView='list',adTeam='t1',adHeat=true,adPhoto=false;
+const AD_LABELS={t1:'1st Team',t2:'2nd Team',t3:'3rd Team',rookie:'All-Rookie'};
+function adSetView(v){adView=v;renderDocile();}
+function adSetTeam(t){adTeam=t;renderDocile();}
+function adToggleHeat(){adHeat=document.getElementById('ad-heat').checked;renderDocile();}
+function adTogglePhoto(){adPhoto=document.getElementById('ad-photo').checked;renderDocile();}
+function adItems(team){
+  return ['QB','RB1','RB2','WR1','WR2','TE','FLEX1','FLEX2','SF','K','DEF'].filter(p=>team[p]&&team[p]!=='N/A')
+    .map(p=>fdItem(p,fdParse(team[p]),parseFloat(String(team[p]).split(',')[1])||0));
+}
+function renderDocile(){
+  const sel=document.getElementById('docile-yr-sel');
+  const yrs=Object.keys(ALL_DOCILE).map(Number).sort((a,b)=>b-a);
+  if(sel&&sel.options.length!==yrs.length){const keep=sel.value;sel.innerHTML=yrs.map(y=>`<option value="${y}">${y}</option>`).join('');sel.value=yrs.includes(+keep)?keep:yrs[0];}
+  const yr=parseInt(sel.value);const data=ALL_DOCILE[yr];const el=document.getElementById('docile-content');
+  const vbtn=(v,l)=>`<button class="yr-chip${adView===v?' active':''}" onclick="adSetView('${v}')">${l}</button>`;
+  let bar=`<div style="display:flex;gap:6px;margin-bottom:0.8rem">${vbtn('list','List')}${vbtn('field','Field view')}</div>`;
+  if(adView==='list'||!data){_renderDocileList();el.insertAdjacentHTML('afterbegin',bar);return;}
+  const tabs=['t1','t2','t3','rookie'].filter(t=>data[t]);
+  if(!tabs.includes(adTeam))adTeam=tabs[0];
+  const team=data[adTeam];
+  const items=adItems(team);
+  const chips=tabs.map(t=>`<button class="yr-chip${adTeam===t?' active':''}" onclick="adSetTeam('${t}')">${AD_LABELS[t]}</button>`).join('');
+  el.innerHTML=bar+`<div class="cmp-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+      <div style="display:flex;gap:6px;flex-wrap:wrap">${chips}</div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap">${fdToggles('adToggleHeat','adTogglePhoto',adHeat,adPhoto,'ad')}</div></div>
+    ${fdSvg(items,adHeat,adPhoto,'season','ad')}
+    <div style="font-size:0.8rem;color:var(--text2);margin-top:8px">${yr} All-Docile ${AD_LABELS[adTeam]} · ${team.total?team.total.toLocaleString():'—'} pts</div>
+    <div style="font-size:0.7rem;color:var(--text3);margin-top:4px">${adHeat?'Green: top third of all-time selections at that position · gray: middle · coral: bottom third. ':''}FLEX and superflex players are placed by their real position.</div></div>`;
+}
+
+// ── Pro Bowl field view
+let pbfYear=null,pbfTeam=null,pbfHeat=true,pbfPhoto=false;
+function pbfSetYear(v){pbfYear=parseInt(v);pbfTeam=null;renderProbowlField();}
+function pbfSetTeam(t){pbfTeam=t;renderProbowlField();}
+function pbfToggleHeat(){pbfHeat=document.getElementById('pbf-heat').checked;renderProbowlField();}
+function pbfTogglePhoto(){pbfPhoto=document.getElementById('pbf-photo').checked;renderProbowlField();}
+function renderProbowl(){_renderProbowlList();renderProbowlField();}
+function renderProbowlField(){
+  const el=document.getElementById('probowl-field');if(!el)return;
+  const yrs=Object.keys(PRO_BOWL).map(Number).sort((a,b)=>b-a);
+  if(!yrs.length){el.innerHTML='';return;}
+  if(pbfYear==null||!PRO_BOWL[pbfYear])pbfYear=yrs[0];
+  const pb=PRO_BOWL[pbfYear];
+  if(!pbfTeam||!pb.teams.some(t=>t.name===pbfTeam))pbfTeam=pb.teams[0].name;
+  const team=pb.teams.find(t=>t.name===pbfTeam);
+  const items=team.players.map(p=>fdItem(p.pos,fdParse(p.player),p.pts,p.owner));
+  const chips=pb.teams.map(t=>`<button class="yr-chip${pbfTeam===t.name?' active':''}" onclick="pbfSetTeam('${t.name}')">${t.name}${t.winner?' ✓':''}</button>`).join('');
+  el.innerHTML=`<div class="sh" style="margin-top:1.5rem"><h2>Field View</h2></div>
+    <div class="cmp-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><select class="f-sel" onchange="pbfSetYear(this.value)">${yrs.map(y=>`<option${y===pbfYear?' selected':''}>${y}</option>`).join('')}</select>${chips}</div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap">${fdToggles('pbfToggleHeat','pbfTogglePhoto',pbfHeat,pbfPhoto,'pbf')}</div></div>
+    ${fdSvg(items,pbfHeat,pbfPhoto,'game','pbf')}
+    <div style="font-size:0.8rem;color:var(--text2);margin-top:8px">${pbfYear} Pro Bowl · ${team.name} · ${team.total.toFixed(2)} pts${team.winner?' · winner':''}</div>
+    <div style="font-size:0.7rem;color:var(--text3);margin-top:4px">${pbfHeat?'Green: boom · gray: typical · coral: bust (per-position game thresholds). ':''}Hover a player for his owner.</div></div>`;
+}
+
+// ══════════════════════════════════════════════════════════════
 // RENDER: PRO BOWL
 // ══════════════════════════════════════════════════════════════
-function renderProbowl(){
+function _renderProbowlList(){
   const v=document.getElementById('s-sel').value;
   const years=v==='all'?Object.keys(PRO_BOWL).sort((a,b)=>b-a):[v];
   const el=document.getElementById('probowl-content');
