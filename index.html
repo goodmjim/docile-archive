@@ -6061,13 +6061,28 @@ function fdShort(name,isDef){
   const p=name.split(' ');if(p.length<2)return name.slice(0,12);
   return p[0][0]+'. '+p.slice(1).join(' ').slice(0,11);
 }
+let _adNods=null,_adNodsRef=null;
+function adNodKey(name){const pid=lookupPid(name);return pid?String(pid):'n:'+name.toLowerCase();}
+function adNodCounts(){
+  if(_adNods&&_adNodsRef===DB.playerMeta)return _adNods;
+  _adNodsRef=DB.playerMeta;
+  const m={};
+  Object.values(ALL_DOCILE).forEach(d=>['t1','t2','t3'].forEach(t=>{
+    Object.entries(d[t]||{}).forEach(([slot,val])=>{
+      if(slot==='total'||!val||val==='N/A'||typeof val!=='string')return;
+      const k=adNodKey(fdParse(val));
+      const c=m[k]||(m[k]={total:0,t1:0,t2:0,t3:0});c.total++;c[t]++;
+    });
+  }));
+  return _adNods=m;
+}
 function fdItem(slot,name,pts,owner){
   if(typeof pts!=='number'||isNaN(pts))pts=null;
   const pid=lookupPid(name);
   let pos=pid?posOfPid(pid):null;
   if(!pos||pos==='?'||!FD_COL[pos])pos=({QB:'QB',SF:'QB',K:'K',DEF:'DEF',TE:'TE',FLEX:'WR'})[slot.replace(/\d/g,'')]||slot.replace(/\d/g,'');
   if(!FD_COL[pos])pos='WR';
-  return{slot,pos,name,pid,pts,owner:owner||'',short:fdShort(name,pos==='DEF')};
+  return{slot,pos,name,pid,pts,owner:owner||'',short:fdShort(name,pos==='DEF'),nods:null};
 }
 function fdLayout(items){
   const c={QB:0,RB:0,WR:0,TE:0};items.forEach(i=>{if(c[i.pos]!==undefined)c[i.pos]++;});
@@ -6096,13 +6111,14 @@ function fdTier(item,kind){
   const c=fdCuts()[item.pos];if(!c)return'mid';
   return item.pts>=c[1]?'boom':item.pts<c[0]?'bust':'mid';
 }
-function fdSvg(items,heat,photo,kind,uid){
+const AD_TIER={t1:['#d4a843','#2a1f05','1st'],t2:['#c4cad3','#2c2c2a','2nd'],t3:['#cd7f32','#3a1f08','3rd']};
+function fdSvg(items,heat,photo,kind,uid,nodTier){
   const {dots}=fdLayout(items);
   const pool={};items.forEach(i=>{(pool[i.pos]=pool[i.pos]||[]).push(i);});
   Object.values(pool).forEach(a=>a.sort((x,y)=>(y.pts||0)-(x.pts||0)));
   const used={};let ci=0;
-  let svg='<rect width="680" height="400" rx="8" fill="#1d3a29"/>';
-  for(let y=50;y<400;y+=50)svg+=`<line x1="0" y1="${y}" x2="680" y2="${y}" stroke="#2f5a42" stroke-width="0.8"/>`;
+  let svg='<rect width="680" height="430" rx="8" fill="#1d3a29"/>';
+  for(let y=50;y<430;y+=50)svg+=`<line x1="0" y1="${y}" x2="680" y2="${y}" stroke="#2f5a42" stroke-width="0.8"/>`;
   svg+='<line x1="0" y1="150" x2="680" y2="150" stroke="#9fe1cb" stroke-width="1.5" stroke-dasharray="6 4"/>';
   [280,310,340,370,400].forEach(x=>{svg+=`<circle cx="${x}" cy="150" r="9" fill="#5f5e5a"/>`;});
   dots.forEach(d=>{
@@ -6113,7 +6129,9 @@ function fdSvg(items,heat,photo,kind,uid){
     if(hot){const t=fdTier(it,kind);
       if(t==='boom'){fill='#9fe1cb';tc='#085041';}else if(t==='bust'){fill='#f5c4b3';tc='#712b13';}else{fill='#d3d1c7';tc='#2c2c2a';}
       hc=fill;}
-    svg+=`<g><title>${it.name}${hasP?' · '+it.pts.toFixed(1):''}${it.owner?' · '+it.owner:''}</title><circle cx="${d.x}" cy="${d.y}" r="${photo?25:23}" fill="${fill}"/>`;
+    const nc=nodTier?adNodCounts()[adNodKey(it.name)]:null;
+    const ncTxt=nc?' · All-Docile: '+['t1','t2','t3'].filter(t=>nc[t]).map(t=>nc[t]+'x '+AD_TIER[t][2]+' team').join(', '):'';
+    svg+=`<g><title>${it.name}${hasP?' · '+it.pts.toFixed(1):''}${it.owner?' · '+it.owner:''}${ncTxt}</title><circle cx="${d.x}" cy="${d.y}" r="${photo?25:23}" fill="${fill}"/>`;
     if(photo){
       const url=it.pid?(d.pos==='DEF'?`https://sleepercdn.com/images/team_logos/nfl/${String(it.pid).toLowerCase()}.png`:`https://sleepercdn.com/content/nfl/players/thumb/${it.pid}.jpg`):null;
       if(url){const id=`fdc${uid}_${ci++}`;
@@ -6123,9 +6141,14 @@ function fdSvg(items,heat,photo,kind,uid){
       svg+=`<text x="${d.x}" y="${d.y+4}" text-anchor="middle" font-size="12" font-weight="600" fill="${tc}">${lab}</text>`;
       if(hot)svg+=`<text x="${d.x}" y="${d.y-29}" text-anchor="middle" font-size="11" fill="#9fe1cb">${d.pos}</text>`;
     }
-    svg+=`<text x="${d.x}" y="${d.y+40}" text-anchor="middle" font-size="11" fill="#e6efe9">${it.short}</text></g>`;
+    svg+=`<text x="${d.x}" y="${d.y+40}" text-anchor="middle" font-size="11" fill="#e6efe9">${it.short}</text>`;
+    if(nc){
+      svg+=`<circle cx="${d.x+21}" cy="${d.y-18}" r="10" fill="#111d16" stroke="#e6efe9" stroke-width="1.5"/><text x="${d.x+21}" y="${d.y-14}" text-anchor="middle" font-size="11" font-weight="600" fill="#e6efe9">${nc.total}</text>`;
+      if(nc[nodTier]){const tc=AD_TIER[nodTier];svg+=`<circle cx="${d.x-21}" cy="${d.y-18}" r="10" fill="${tc[0]}" stroke="#1d3a29" stroke-width="2"/><text x="${d.x-21}" y="${d.y-14}" text-anchor="middle" font-size="11" font-weight="600" fill="${tc[1]}">${nc[nodTier]}</text>`;}
+    }
+    svg+='</g>';
   });
-  return `<svg viewBox="0 0 680 400" width="100%" style="display:block;border-radius:8px" role="img" aria-label="Roster shown as a football formation">${svg}</svg>`;
+  return `<svg viewBox="0 0 680 430" width="100%" style="display:block;border-radius:8px" role="img" aria-label="Roster shown as a football formation">${svg}</svg>`;
 }
 function fdToggles(fnHeat,fnPhoto,heat,photo,idp){
   return `<label style="font-size:0.75rem;color:var(--text2);display:flex;gap:5px;align-items:center"><input type="checkbox" id="${idp}-heat"${heat?' checked':''} onchange="${fnHeat}()" style="accent-color:var(--gold)"> Color by points</label>
@@ -6133,7 +6156,8 @@ function fdToggles(fnHeat,fnPhoto,heat,photo,idp){
 }
 
 // ── All-Docile field view
-let adView='list',adTeam='t1',adHeat=true,adPhoto=false;
+let adView='list',adTeam='t1',adHeat=true,adPhoto=false,adNods=true;
+function adToggleNods(){adNods=document.getElementById('ad-nods').checked;renderDocile();}
 const AD_LABELS={t1:'1st Team',t2:'2nd Team',t3:'3rd Team',rookie:'All-Rookie'};
 function adSetView(v){adView=v;renderDocile();}
 function adSetTeam(t){adTeam=t;renderDocile();}
@@ -6158,10 +6182,10 @@ function renderDocile(){
   const chips=tabs.map(t=>`<button class="yr-chip${adTeam===t?' active':''}" onclick="adSetTeam('${t}')">${AD_LABELS[t]}</button>`).join('');
   el.innerHTML=bar+`<div class="cmp-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
       <div style="display:flex;gap:6px;flex-wrap:wrap">${chips}</div>
-      <div style="display:flex;gap:12px;flex-wrap:wrap">${fdToggles('adToggleHeat','adTogglePhoto',adHeat,adPhoto,'ad')}</div></div>
-    ${fdSvg(items,adHeat,adPhoto,'season','ad')}
+      <div style="display:flex;gap:12px;flex-wrap:wrap">${fdToggles('adToggleHeat','adTogglePhoto',adHeat,adPhoto,'ad')}${adTeam!=='rookie'?`<label style="font-size:0.75rem;color:var(--text2);display:flex;gap:5px;align-items:center"><input type="checkbox" id="ad-nods"${adNods?' checked':''} onchange="adToggleNods()" style="accent-color:var(--gold)"> All-Docile nods</label>`:''}</div></div>
+    ${fdSvg(items,adHeat,adPhoto,'season','ad',adNods&&adTeam!=='rookie'?adTeam:null)}
     <div style="font-size:0.8rem;color:var(--text2);margin-top:8px">${yr} All-Docile ${AD_LABELS[adTeam]} · ${team.total?team.total.toLocaleString():'—'} pts</div>
-    <div style="font-size:0.7rem;color:var(--text3);margin-top:4px">${items.every(i=>i.pts==null)?'Season points are not entered for this class yet, so colors by points are off. ':(adHeat?'Green: top third of all-time selections at that position · gray: middle · coral: bottom third. ':'')}FLEX and superflex players are placed by their real position.</div></div>`;
+    <div style="font-size:0.7rem;color:var(--text3);margin-top:4px">${items.every(i=>i.pts==null)?'Season points are not entered for this class yet, so colors by points are off. ':(adHeat?'Green: top third of all-time selections at that position · gray: middle · coral: bottom third. ':'')}FLEX and superflex players are placed by their real position.${adNods&&adTeam!=='rookie'?' Dark badge: total All-Docile nods (1st, 2nd and 3rd teams, all years). Colored badge: nods on this tier (gold 1st, silver 2nd, bronze 3rd).':''}</div></div>`;
 }
 
 // ── Pro Bowl field view
@@ -6620,9 +6644,9 @@ function fvLayout(f){
   for(let i=0;i<l;i++)d.push({pos:'WR',x:50+i*70,y:150});
   for(let i=0;i<r;i++)d.push({pos:'WR',x:630-i*70,y:150});
   const tx=[435,245,470,210];for(let i=0;i<te;i++)d.push({pos:'TE',x:tx[i],y:150});
-  spread(qb,340,75).forEach(x=>d.push({pos:'QB',x,y:215}));
-  spread(rb,340,80).forEach(x=>d.push({pos:'RB',x,y:305}));
-  d.push({pos:'K',x:60,y:352});d.push({pos:'DEF',x:620,y:352});
+  spread(qb,340,100).forEach(x=>d.push({pos:'QB',x,y:245}));
+  spread(rb,340,110).forEach(x=>d.push({pos:'RB',x,y:340}));
+  d.push({pos:'K',x:60,y:372});d.push({pos:'DEF',x:620,y:372});
   return d;
 }
 function fvFieldHtml(valid,rowsForChips){
@@ -6644,8 +6668,8 @@ function fvFieldHtml(valid,rowsForChips){
   if(showActual)cur.starters.forEach(s=>{(byPos[posOfPid(s.pid)]=byPos[posOfPid(s.pid)]||[]).push(s);});
   Object.values(byPos).forEach(a=>a.sort((x,y)=>(y.points||0)-(x.points||0)));
   const used={};let ci=0;
-  let svg='<rect width="680" height="400" rx="8" fill="#1d3a29"/>';
-  for(let y=50;y<400;y+=50)svg+=`<line x1="0" y1="${y}" x2="680" y2="${y}" stroke="#2f5a42" stroke-width="0.8"/>`;
+  let svg='<rect width="680" height="430" rx="8" fill="#1d3a29"/>';
+  for(let y=50;y<430;y+=50)svg+=`<line x1="0" y1="${y}" x2="680" y2="${y}" stroke="#2f5a42" stroke-width="0.8"/>`;
   svg+='<line x1="0" y1="150" x2="680" y2="150" stroke="#9fe1cb" stroke-width="1.5" stroke-dasharray="6 4"/>';
   [280,310,340,370,400].forEach(x=>{svg+=`<circle cx="${x}" cy="150" r="9" fill="#5f5e5a"/>`;});
   fvLayout(fvForm).forEach(d=>{
@@ -6685,7 +6709,7 @@ function fvFieldHtml(valid,rowsForChips){
       <select class="f-sel" onchange="fvSetWeek(this.value)">${wkGroups.map(g=>`<option value="${g.week}"${g.week===fvWeek?' selected':''}>Week ${g.week}${g.po?' (playoffs)':''}</option>`).join('')}</select>
       <label style="font-size:0.75rem;color:var(--text2);display:flex;gap:5px;align-items:center"><input type="checkbox" id="fv-heat"${fvHeat?' checked':''} onchange="fvToggleHeat()" style="accent-color:var(--gold)"> Color by points</label><label style="font-size:0.75rem;color:var(--text2);display:flex;gap:5px;align-items:center"><input type="checkbox" id="fv-photo"${fvPhoto?' checked':''} onchange="fvTogglePhoto()" style="accent-color:var(--gold)"> Player photos</label></span></div>
     <div style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px">${chips}</div>
-    <svg viewBox="0 0 680 400" width="100%" style="display:block;border-radius:8px" role="img" aria-label="Lineup shown as a football formation">${svg}</svg>
+    <svg viewBox="0 0 680 430" width="100%" style="display:block;border-radius:8px" role="img" aria-label="Lineup shown as a football formation">${svg}</svg>
     <div style="font-size:0.8rem;color:var(--text2);margin-top:8px">${info}</div>
     <div style="font-size:0.7rem;color:var(--text3);margin-top:4px">${showActual&&fvHeat?'Green: boom · gray: typical · coral: bust (per-position thresholds).':'Pick a manager, year and week to see the real lineup, or a formation to see its shape.'} Only complete lineups are listed.</div></div>`;
 }
