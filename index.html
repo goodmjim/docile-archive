@@ -8877,8 +8877,8 @@ function renderDraftHeat(years){
     for(let c=1;c<=12;c++){
       const l=cell[r+'|'+c]||[];const v=dhValue(l);
       const sel=dhCell&&dhCell.r===r&&dhCell.c===c;
-      tds+=`<td onclick="dhPick(${r},${c})" title="${r}.${String(c).padStart(2,'0')} · ${l.length} pick${l.length!==1?'s':''}" style="cursor:pointer;text-align:center;padding:8px 4px;min-width:58px;background:${bg(v)};${sel?'outline:2px solid var(--gold);outline-offset:-2px;':''}">
-        <div class="mono" style="font-weight:600">${fmt(v)}</div><div class="mono" style="font-size:0.62rem;color:var(--text3)">${r}.${String(c).padStart(2,'0')} · n=${l.length}</div></td>`;
+      tds+=`<td onclick="dhPick(${r},${c})" title="${r}.${String(c).padStart(2,'0')} · ${l.length} pick${l.length!==1?'s':''}" style="cursor:pointer;text-align:center;padding:12px 4px;min-width:58px;background:${bg(v)};${sel?'outline:2px solid var(--gold);outline-offset:-2px;':''}">
+        <div class="mono" style="font-weight:600">${fmt(v)}</div></td>`;
     }
     rowsHtml+=`<tr><td class="mono" style="color:var(--text3);font-weight:600">Rd ${r}</td>${tds}</tr>`;
   }
@@ -8900,7 +8900,7 @@ function renderDraftHeat(years){
   const scopeNote=dhScope==='team'?'Points and starts scored by each player for the team that drafted him':'Points and starts scored by each player for any team in the league';
   el.innerHTML=`<div class="cmp-card" style="margin-bottom:1.5rem"><div class="cmp-sec" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px"><span>Value by draft slot</span><span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--text3)">${scopeNote} · regular season · uses the draft seasons selected above · tap a slot for its boom and bust picks</span></div>
     ${head}${grid}
-    <div style="font-size:0.7rem;color:var(--text3);margin-top:6px">Green = high, red = low, relative to the other slots. Recent classes have had fewer weeks to score, so use Per pick or limit the seasons.</div>${drill}</div>`;
+    <div style="font-size:0.7rem;color:var(--text3);margin-top:6px">Green = high, red = low, relative to the other slots. Recent classes have had fewer weeks to score, so use Per pick or limit the seasons. Note: the 2024 draft had only one round, which can skew the numbers for later-round slots.</div>${drill}</div>`;
 }
 function renderDraft(){
   const el=document.getElementById('draft-content');
