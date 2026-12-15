@@ -6061,20 +6061,21 @@ function fdShort(name,isDef){
   const p=name.split(' ');if(p.length<2)return name.slice(0,12);
   return p[0][0]+'. '+p.slice(1).join(' ').slice(0,11);
 }
-let _adNods=null,_adNodsRef=null;
+let _adNods={},_adNodsRef=null;
 function adNodKey(name){const pid=lookupPid(name);return pid?String(pid):'n:'+name.toLowerCase();}
-function adNodCounts(){
-  if(_adNods&&_adNodsRef===DB.playerMeta)return _adNods;
-  _adNodsRef=DB.playerMeta;
+function adNodCounts(maxYear){
+  if(_adNodsRef!==DB.playerMeta){_adNods={};_adNodsRef=DB.playerMeta;}
+  const ck=maxYear||'all';
+  if(_adNods[ck])return _adNods[ck];
   const m={};
-  Object.values(ALL_DOCILE).forEach(d=>['t1','t2','t3'].forEach(t=>{
+  Object.entries(ALL_DOCILE).forEach(([yr,d])=>{if(maxYear&&parseInt(yr)>maxYear)return;['t1','t2','t3'].forEach(t=>{
     Object.entries(d[t]||{}).forEach(([slot,val])=>{
       if(slot==='total'||!val||val==='N/A'||typeof val!=='string')return;
       const k=adNodKey(fdParse(val));
       const c=m[k]||(m[k]={total:0,t1:0,t2:0,t3:0});c.total++;c[t]++;
     });
-  }));
-  return _adNods=m;
+  });});
+  return _adNods[ck]=m;
 }
 function fdItem(slot,name,pts,owner){
   if(typeof pts!=='number'||isNaN(pts))pts=null;
@@ -6112,7 +6113,7 @@ function fdTier(item,kind){
   return item.pts>=c[1]?'boom':item.pts<c[0]?'bust':'mid';
 }
 const AD_TIER={t1:['#d4a843','#2a1f05','1st'],t2:['#c4cad3','#2c2c2a','2nd'],t3:['#cd7f32','#3a1f08','3rd']};
-function fdSvg(items,heat,photo,kind,uid,nodTier){
+function fdSvg(items,heat,photo,kind,uid,nodTier,nodYear){
   const {dots}=fdLayout(items);
   const pool={};items.forEach(i=>{(pool[i.pos]=pool[i.pos]||[]).push(i);});
   Object.values(pool).forEach(a=>a.sort((x,y)=>(y.pts||0)-(x.pts||0)));
@@ -6129,7 +6130,7 @@ function fdSvg(items,heat,photo,kind,uid,nodTier){
     if(hot){const t=fdTier(it,kind);
       if(t==='boom'){fill='#9fe1cb';tc='#085041';}else if(t==='bust'){fill='#f5c4b3';tc='#712b13';}else{fill='#d3d1c7';tc='#2c2c2a';}
       hc=fill;}
-    const nc=nodTier?adNodCounts()[adNodKey(it.name)]:null;
+    const nc=nodTier?adNodCounts(nodYear)[adNodKey(it.name)]:null;
     const ncTxt=nc?' · All-Docile: '+['t1','t2','t3'].filter(t=>nc[t]).map(t=>nc[t]+'x '+AD_TIER[t][2]+' team').join(', '):'';
     svg+=`<g><title>${it.name}${hasP?' · '+it.pts.toFixed(1):''}${it.owner?' · '+it.owner:''}${ncTxt}</title><circle cx="${d.x}" cy="${d.y}" r="${photo?25:23}" fill="${fill}"/>`;
     if(photo){
@@ -6156,7 +6157,8 @@ function fdToggles(fnHeat,fnPhoto,heat,photo,idp){
 }
 
 // ── All-Docile field view
-let adView='list',adTeam='t1',adHeat=true,adPhoto=false,adNods=true;
+let adView='list',adTeam='t1',adHeat=true,adPhoto=false,adNods=true,adNodMode='thru',_adLastYr=null;
+function adSetNodMode(m){adNodMode=m;renderDocile();}
 function adToggleNods(){adNods=document.getElementById('ad-nods').checked;renderDocile();}
 const AD_LABELS={t1:'1st Team',t2:'2nd Team',t3:'3rd Team',rookie:'All-Rookie'};
 function adSetView(v){adView=v;renderDocile();}
@@ -6172,6 +6174,7 @@ function renderDocile(){
   const yrs=Object.keys(ALL_DOCILE).map(Number).sort((a,b)=>b-a);
   if(sel&&(!window._adInit||sel.options.length!==yrs.length)){const keep=window._adInit?sel.value:'';window._adInit=true;sel.innerHTML=yrs.map(y=>`<option value="${y}">${y}</option>`).join('');sel.value=yrs.includes(+keep)?keep:yrs[0];}
   const yr=parseInt(sel.value);const data=ALL_DOCILE[yr];const el=document.getElementById('docile-content');
+  if(_adLastYr!==yr){adNodMode='thru';_adLastYr=yr;}
   const vbtn=(v,l)=>`<button class="yr-chip${adView===v?' active':''}" onclick="adSetView('${v}')">${l}</button>`;
   let bar=`<div style="display:flex;gap:6px;margin-bottom:0.8rem">${vbtn('list','List')}${vbtn('field','Field view')}</div>`;
   if(adView==='list'||!data){_renderDocileList();el.insertAdjacentHTML('afterbegin',bar);return;}
@@ -6182,10 +6185,10 @@ function renderDocile(){
   const chips=tabs.map(t=>`<button class="yr-chip${adTeam===t?' active':''}" onclick="adSetTeam('${t}')">${AD_LABELS[t]}</button>`).join('');
   el.innerHTML=bar+`<div class="cmp-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
       <div style="display:flex;gap:6px;flex-wrap:wrap">${chips}</div>
-      <div style="display:flex;gap:12px;flex-wrap:wrap">${fdToggles('adToggleHeat','adTogglePhoto',adHeat,adPhoto,'ad')}${adTeam!=='rookie'?`<label style="font-size:0.75rem;color:var(--text2);display:flex;gap:5px;align-items:center"><input type="checkbox" id="ad-nods"${adNods?' checked':''} onchange="adToggleNods()" style="accent-color:var(--gold)"> All-Docile nods</label>`:''}</div></div>
-    ${fdSvg(items,adHeat,adPhoto,'season','ad',adNods&&adTeam!=='rookie'?adTeam:null)}
+      <div style="display:flex;gap:12px;flex-wrap:wrap">${fdToggles('adToggleHeat','adTogglePhoto',adHeat,adPhoto,'ad')}${adTeam!=='rookie'&&adNods?`<span style="display:flex;gap:6px;align-items:center"><button class="yr-chip${adNodMode==='thru'?' active':''}" onclick="adSetNodMode('thru')">Through ${yr}</button><button class="yr-chip${adNodMode==='all'?' active':''}" onclick="adSetNodMode('all')">All years</button></span>`:''}${adTeam!=='rookie'?`<label style="font-size:0.75rem;color:var(--text2);display:flex;gap:5px;align-items:center"><input type="checkbox" id="ad-nods"${adNods?' checked':''} onchange="adToggleNods()" style="accent-color:var(--gold)"> All-Docile nods</label>`:''}</div></div>
+    ${fdSvg(items,adHeat,adPhoto,'season','ad',adNods&&adTeam!=='rookie'?adTeam:null,adNodMode==='thru'?yr:null)}
     <div style="font-size:0.8rem;color:var(--text2);margin-top:8px">${yr} All-Docile ${AD_LABELS[adTeam]} · ${team.total?team.total.toLocaleString():'—'} pts</div>
-    <div style="font-size:0.7rem;color:var(--text3);margin-top:4px">${items.every(i=>i.pts==null)?'Season points are not entered for this class yet, so colors by points are off. ':(adHeat?'Green: top third of all-time selections at that position · gray: middle · coral: bottom third. ':'')}FLEX and superflex players are placed by their real position.${adNods&&adTeam!=='rookie'?' Dark badge: total All-Docile nods (1st, 2nd and 3rd teams, all years). Colored badge: nods on this tier (gold 1st, silver 2nd, bronze 3rd).':''}</div></div>`;
+    <div style="font-size:0.7rem;color:var(--text3);margin-top:4px">${items.every(i=>i.pts==null)?'Season points are not entered for this class yet, so colors by points are off. ':(adHeat?'Green: top third of all-time selections at that position · gray: middle · coral: bottom third. ':'')}FLEX and superflex players are placed by their real position.${adNods&&adTeam!=='rookie'?` Dark badge: total All-Docile nods (1st, 2nd and 3rd teams, ${adNodMode==='thru'?yr+' and earlier':'all years'}). Colored badge: nods on this tier (gold 1st, silver 2nd, bronze 3rd).`:''}</div></div>`;
 }
 
 // ── Pro Bowl field view
@@ -8885,7 +8888,10 @@ function renderDraftHeat(years){
   const grid=`<div class="tbl-wrap" style="overflow-x:auto"><table style="border-collapse:separate;border-spacing:2px"><thead><tr><th></th>${Array.from({length:12},(_,i)=>`<th style="text-align:center">Pick ${i+1}</th>`).join('')}</tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
   let drill='';
   if(dhCell){
-    const l=(cell[dhCell.r+'|'+dhCell.c]||[]).slice().sort((a,b)=>b[k].pts-a[k].pts);
+    const mv=p=>dhMetric==='starts'?p[k].n:dhMetric==='pps'?(p[k].n?p[k].pts/p[k].n:-1):p[k].pts;
+    const mname=dhMetric==='starts'?'total starts':dhMetric==='pps'?'points per start':'total points';
+    // Best first by the selected stat; ties (and players who never started) go to the more recent draft class, so the older the pick, the lower he sits
+    const l=(cell[dhCell.r+'|'+dhCell.c]||[]).slice().sort((a,b)=>mv(b)-mv(a)||b.year-a.year);
     const nB=l.length>=6?3:1;
     const never=l.filter(p=>p[k].n===0).length;
     drill=`<div class="cmp-card" style="margin-top:0.8rem"><div class="cmp-sec">Slot ${dhCell.r}.${String(dhCell.c).padStart(2,'0')} · ${l.length} pick${l.length!==1?'s':''} <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--text3)">· ${never} never started${dhScope==='team'?' for the drafting team':''}</span></div>
@@ -8895,7 +8901,7 @@ function renderDraftHeat(years){
         const nm=p.pid?`<span class="player-link" onclick="openPlayerModal('${p.pid}')">${p.player}</span>`:p.player;
         return`<tr><td class="mono">${p.year}</td><td class="mono">${p.r}.${String(p.c).padStart(2,'0')}</td><td>${nm} <span style="color:var(--text3);font-size:0.72rem">${p.pos}</span></td><td>${p.mgr}</td>
           <td class="mono">${p[k].n}</td><td class="mono">${p[k].pts.toFixed(1)}</td><td class="mono">${p[k].n?(p[k].pts/p[k].n).toFixed(1):'—'}</td><td>${tag}</td></tr>`;}).join('')}</tbody></table></div>
-      <div style="font-size:0.7rem;color:var(--text3);margin-top:6px">Boom = top ${nB} by points at this slot · Bust = bottom ${nB}.</div></div>`;
+      <div style="font-size:0.7rem;color:var(--text3);margin-top:6px">Sorted by ${mname}. Boom = top ${nB} · Bust = bottom ${nB}. Ties and players who never started are ranked lower the earlier they were drafted.</div></div>`;
   }
   const scopeNote=dhScope==='team'?'Points and starts scored by each player for the team that drafted him':'Points and starts scored by each player for any team in the league';
   el.innerHTML=`<div class="cmp-card" style="margin-bottom:1.5rem"><div class="cmp-sec" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px"><span>Value by draft slot</span><span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--text3)">${scopeNote} · regular season · uses the draft seasons selected above · tap a slot for its boom and bust picks</span></div>
