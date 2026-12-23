@@ -5723,7 +5723,7 @@ function renderPlayoffs(){
           </div>`).join('')}
         </div></div>`;
     }).join('');
-  el.innerHTML=liveCards+results.map(pr=>{
+  el.innerHTML=liveCards+[...results].sort((a,b)=>b.year-a.year).map(pr=>{
     const isEspn=pr.year<=2018;
     return`<div style="margin-bottom:2.5rem">
       <div style="font-family:var(--font-display);font-size:1.2rem;letter-spacing:0.06em;color:var(--gold);margin-bottom:0.75rem;text-transform:uppercase">${pr.year} · Docile Cup</div>
