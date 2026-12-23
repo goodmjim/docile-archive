@@ -887,6 +887,7 @@ tr.po-row td:first-child{box-shadow:inset 3px 0 0 var(--teal)}
             <option value="draftpick">Draft pick (overall)</option>
             <option value="playoff_total">Playoff points</option>
             <option value="playoff_starts">Playoff appearances</option>
+            <option value="playoff_ppg">Playoff pts per game</option>
           </select>
         </div>
         <div>
@@ -903,6 +904,7 @@ tr.po-row td:first-child{box-shadow:inset 3px 0 0 var(--teal)}
             <option value="draftpick">Draft pick (overall)</option>
             <option value="playoff_total">Playoff points</option>
             <option value="playoff_starts">Playoff appearances</option>
+            <option value="playoff_ppg">Playoff pts per game</option>
           </select>
         </div>
         <div>
@@ -4069,7 +4071,7 @@ const METRIC_LABELS={
   starts:'Appearances',total:'Total Points',avg:'Pts/Game',best:'Best Game',
   potg:'POTG',potw:'POTW',probowls:'Pro Bowls',alldocile:'All-Docile',
   draftpick:'Draft Pick (Overall)',
-  playoff_total:'Playoff Points',playoff_starts:'Playoff Appearances'
+  playoff_total:'Playoff Points',playoff_starts:'Playoff Appearances',playoff_ppg:'Playoff Pts/Game'
 };
 
 let pgOverlays={xmean:false,ymean:false,r2:false};
@@ -4176,6 +4178,7 @@ function renderPlayerGraphs(){
       if(key==='draftpick')return d.acq?.source==='Draft'?(d.acq.pickNo||null):null;
       if(key==='playoff_total')return d.playoff_total||0;
       if(key==='playoff_starts')return d.playoff_starts||0;
+      if(key==='playoff_ppg')return d.playoff_starts?d.playoff_total/d.playoff_starts:null;
       return d[key]||0;
     };
     const xVal=getVal(xKey);
