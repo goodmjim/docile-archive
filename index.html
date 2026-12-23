@@ -4404,7 +4404,7 @@ function isPlayoffWeek(year,week){return playoffRoundIdx(year,week)>=0;}
 function playoffRoundLabel(year,week){
   const i=playoffRoundIdx(year,week);if(i<0)return'';
   const pr=PLAYOFF_RESULTS.find(p=>p.year===year);
-  return pr?.rounds[i]?.round||['Round 1','Semis','Docile Cup'][i]||'Playoffs';
+  return pr?.rounds[i]?.round||[year>=2019?'Wild Card':'Round 1','Semis','Docile Cup'][i]||'Playoffs';
 }
 // Roster ids playing in a Sleeper winners-bracket match. Sleeper fills t1/t2 as rounds resolve;
 // until then the slot is described by t1_from/t2_from ({w:matchId} or {l:matchId}).
@@ -5584,6 +5584,83 @@ function renderH2H(){
 // ══════════════════════════════════════════════════════════════
 // RENDER: PLAYOFFS
 // ══════════════════════════════════════════════════════════════
+// ── Playoff seeds for dynasty-era brackets (Sleeper's bracket carries none) ─────────
+// Seed = regular-season rank: wins (ties count half), then points for. Only trusted when the top N
+// teams by that rank are exactly the N teams that reached the bracket; otherwise no seeds are shown.
+const _seedCache=new WeakMap();
+function playoffSeeds(season){
+  if(!season)return null;
+  const mb=season.matchupsByWeek||{};const key=Object.keys(mb).length;
+  const c=_seedCache.get(season);if(c&&c.key===key)return c.seeds;
+  let seeds=null;
+  try{
+    const yr=season.year,regEnd=getPlayoffWeeks(yr)[0]-1;
+    const rec={};
+    for(let w=1;w<=regEnd;w++){
+      const byId={};(mb[w]||[]).forEach(m=>{if(m.matchup_id!=null)(byId[m.matchup_id]=byId[m.matchup_id]||[]).push(m);});
+      Object.values(byId).forEach(pair=>{
+        if(pair.length!==2)return;const[a,b]=pair,pa=a.points||0,pb=b.points||0;
+        if(pa===0&&pb===0)return;
+        [[a,pa,pb],[b,pb,pa]].forEach(([m,f,o])=>{
+          const r=rec[m.roster_id]||(rec[m.roster_id]={w:0,pf:0});
+          r.pf+=f;r.w+=f>o?1:f===o?0.5:0;
+        });
+      });
+    }
+    const ranked=season.teams.filter(t=>rec[t.rosterId]).sort((x,y)=>rec[y.rosterId].w-rec[x.rosterId].w||rec[y.rosterId].pf-rec[x.rosterId].pf);
+    // who actually made the bracket
+    let field=new Set();
+    const pr=PLAYOFF_RESULTS.find(p=>p.year===yr);
+    if(pr){pr.rounds[0].games.forEach(g=>{field.add(g.w);field.add(g.l);});(pr.rounds[0].byes||[]).forEach(b=>field.add(b));
+      // byes may not be listed in 2019+ data: add anyone appearing in round 2
+      (pr.rounds[1]?.games||[]).forEach(g=>{field.add(g.w);field.add(g.l);});}
+    else if(Array.isArray(season.winnersBracket)){
+      season.winnersBracket.filter(m=>m.r<=2&&(m.p==null||m.p===1)).forEach(m=>{
+        [m.t1,m.t2].forEach(t=>{if(t!=null){const tm=season.teams.find(x=>String(x.rosterId)===String(t));if(tm)field.add(tm.managerKey);}});});
+    }
+    const n=field.size;
+    if(n>=2&&ranked.length>=n){
+      const top=ranked.slice(0,n).map(t=>t.managerKey);
+      if(top.every(m=>field.has(m))){seeds={};top.forEach((m,i)=>{seeds[m]=i+1;});}
+    }
+  }catch(e){seeds=null;}
+  _seedCache.set(season,{key,seeds});
+  return seeds;
+}
+// Bracket for a season that has no hardcoded results yet (the live postseason), straight from Sleeper.
+function liveBracketData(season){
+  const wb=season?.winnersBracket;
+  if(!Array.isArray(wb)||!wb.length)return null;
+  const yr=season.year,weeks=getPlayoffWeeks(yr);
+  const nameOf=rid=>season.teams.find(t=>String(t.rosterId)===String(rid))?.managerKey||null;
+  const ptsOf=(wk,rid)=>{const m=(season.matchupsByWeek?.[wk]||[]).find(x=>String(x.roster_id)===String(rid));return m?m.points:null;};
+  const main=wb.filter(m=>m.p==null||m.p===1);
+  const slot=(m,k)=>{
+    const t=m[k],from=m[k+'_from'];
+    if(t!=null)return{rid:String(t),pending:null};
+    if(from){const key=from.w!=null?'w':'l',src=wb.find(x=>x.r<m.r&&x.m===from[key]);
+      if(src&&src[key]!=null)return{rid:String(src[key]),pending:null};
+      return{rid:null,pending:'Winner of '+(src?`${nameOf(src.t1)||'TBD'} / ${nameOf(src.t2)||'TBD'}`:'previous round')};}
+    return{rid:null,pending:null};
+  };
+  const maxR=Math.max(...main.map(m=>m.r));
+  const r1Teams=new Set();main.filter(m=>m.r===1).forEach(m=>[m.t1,m.t2].forEach(t=>{if(t!=null)r1Teams.add(String(t));}));
+  const rounds=[];
+  for(let r=1;r<=maxR;r++){
+    const wk=weeks[r-1];
+    const games=main.filter(m=>m.r===r).sort((a,b)=>a.m-b.m).map(m=>{
+      const a=slot(m,'t1'),b=slot(m,'t2');
+      const pa=a.rid?ptsOf(wk,a.rid):null,pb=b.rid?ptsOf(wk,b.rid):null;
+      const done=m.w!=null;
+      const live=!done&&pa>0&&pb>0;
+      return{a:a.rid?nameOf(a.rid):null,b:b.rid?nameOf(b.rid):null,pa:(pa>0||done)?pa:null,pb:(pb>0||done)?pb:null,
+        aPend:a.pending,bPend:b.pending,winner:done?nameOf(m.w):null,state:done?'final':live?'live':'upcoming',week:wk};
+    });
+    const byes=r===1?[...new Set(main.filter(m=>m.r===2).flatMap(m=>[m.t1,m.t2]).filter(t=>t!=null).map(String))].filter(t=>!r1Teams.has(t)).map(nameOf).filter(Boolean):[];
+    rounds.push({round:['Wild Card','Semis','Docile Cup'][r-1]||'Round '+r,games,byes,week:wk});
+  }
+  return{year:yr,rounds};
+}
 function renderPlayoffs(){
   const v=document.getElementById('s-sel').value;
   const results=v==='all'?PLAYOFF_RESULTS:PLAYOFF_RESULTS.filter(p=>p.year==v);
@@ -5601,7 +5678,10 @@ function renderPlayoffs(){
 
   function seedBadge(mgrName, year){
     let seed=null;
-    if(year<=2018){
+    if(year>2018){
+      const sn=DB.seasons.find(x=>x.year===year);
+      seed=playoffSeeds(sn)?.[mgrName]||seedsByYear[year]?.[mgrName]||null;
+    }else if(year<=2018){
       // Pull seed from hardcoded playoff data
       const pr=PLAYOFF_RESULTS.find(p=>p.year===year);
       if(pr){
@@ -5613,8 +5693,6 @@ function renderPlayoffs(){
           (r.byes||[]).forEach((b,i)=>{if(b===mgrName&&!seed)seed=i+1;});
         });
       }
-    } else {
-      seed=seedsByYear[year]?.[mgrName];
     }
     if(!seed)return '';
     return `<span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--text3);
@@ -5622,7 +5700,30 @@ function renderPlayoffs(){
       padding:0 5px;margin-right:5px;flex-shrink:0">${seed}</span>`;
   }
 
-  el.innerHTML=results.map(pr=>{
+  // Live (unhardcoded) postseason from Sleeper
+  const liveCards=DB.seasons.filter(se=>!PLAYOFF_RESULTS.some(p=>p.year===se.year)&&(v==='all'||String(se.year)===v))
+    .sort((a,b)=>b.year-a.year).map(se=>liveBracketData(se)).filter(Boolean).map(lb=>{
+      const stateTag=g=>g.state==='live'?'<span style="font-size:0.62rem;color:var(--teal);margin-left:6px">LIVE</span>':'';
+      const teamRow=(name,pend,score,isWin,g)=>`<div class="bracket-team${isWin?' winner':''}" style="display:flex;align-items:center;justify-content:space-between${name?'':';opacity:0.55'}">
+          <span style="display:flex;align-items:center">${name?seedBadge(name,lb.year):''}<span>${name||pend||'TBD'}</span></span>
+          <span class="bracket-score">${score!=null?score.toFixed(2):(g.state==='upcoming'&&name?'—':'')}</span></div>`;
+      const champ=lb.rounds[lb.rounds.length-1].games[0]?.winner;
+      return`<div style="margin-bottom:2.5rem">
+        <div style="font-family:var(--font-display);font-size:1.2rem;letter-spacing:0.06em;color:var(--gold);margin-bottom:0.25rem;text-transform:uppercase">${lb.year} · Docile Cup <span style="font-size:0.7rem;letter-spacing:0.1em;color:var(--teal);border:1px solid var(--teal);border-radius:10px;padding:1px 8px;vertical-align:middle">${champ?'COMPLETE':'IN PROGRESS'}</span></div>
+        <div style="font-size:0.75rem;color:var(--text3);margin-bottom:0.75rem">${champ?champ+' is the champion.':'Pulled from Sleeper. Updates when the archive loads.'}</div>
+        <div class="playoff-bracket">
+          ${lb.rounds.map(round=>`<div>
+            <div class="bracket-col-title">${round.round} <span style="font-weight:400;color:var(--text3)">· Wk ${round.week}</span></div>
+            ${round.byes.map(mgr=>`<div class="bracket-game" style="opacity:0.6"><div class="bracket-team winner" style="display:flex;align-items:center;justify-content:space-between"><span style="display:flex;align-items:center">${seedBadge(mgr,lb.year)}<span>${mgr}</span></span><span class="bracket-score" style="color:var(--text3);font-size:0.7rem">BYE</span></div></div>`).join('')}
+            ${round.games.map(g=>`<div class="bracket-game${round.round==='Docile Cup'?' final':''}">
+              ${teamRow(g.a,g.aPend,g.pa,g.winner&&g.winner===g.a,g)}
+              ${teamRow(g.b,g.bPend,g.pb,g.winner&&g.winner===g.b,g)}
+              ${g.state==='live'?'<div style="font-size:0.62rem;color:var(--teal);padding:2px 8px">LIVE</div>':''}
+            </div>`).join('')}
+          </div>`).join('')}
+        </div></div>`;
+    }).join('');
+  el.innerHTML=liveCards+results.map(pr=>{
     const isEspn=pr.year<=2018;
     return`<div style="margin-bottom:2.5rem">
       <div style="font-family:var(--font-display);font-size:1.2rem;letter-spacing:0.06em;color:var(--gold);margin-bottom:0.75rem;text-transform:uppercase">${pr.year} · Docile Cup</div>
