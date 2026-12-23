@@ -1193,16 +1193,14 @@ tr.po-row td:first-child{box-shadow:inset 3px 0 0 var(--teal)}
     <!-- PROJECTIONS -->
     <div class="panel" id="panel-projections">
       <div class="sh"><h2>Projections & Performance</h2>
-        <span class="sh-sub">Actual vs projected · 2020–2025 · starters only</span>
+        <span class="sh-sub">Actual vs projected · 2020–present · starters only</span>
         <div class="sh-right">
-          <select class="f-sel" id="proj-yr-sel" onchange="renderProjections()" style="margin-right:6px">
-            <option value="all">All seasons</option>
-          </select>
           <select class="f-sel" id="proj-mgr-sel" onchange="renderProjections()">
             <option value="all">All managers</option>
           </select>
         </div>
       </div>
+      <div id="proj-yr-chips" class="yr-filter-row" style="margin-bottom:1rem"></div>
       <!-- Lucky/Unlucky matchup analysis -->
       <div class="sh" style="margin-bottom:0.75rem"><h2 style="font-size:1.1rem">Lucky Wins</h2>
         <span class="sh-sub">Won despite being outprojected, or lost despite being projected higher</span>
@@ -7616,28 +7614,35 @@ function generateInsights(force=false){
 // ══════════════════════════════════════════════════════════════
 // PROJECTIONS
 // ══════════════════════════════════════════════════════════════
+let projYrs=new Set();   // empty = all seasons
+function projToggleYr(y){if(y==='all')projYrs.clear();else{if(projYrs.has(y))projYrs.delete(y);else projYrs.add(y);}renderProjections();}
 function initProjectionFilters(){
   const years=[...new Set(DB.allStarters.filter(s=>s.projected!=null).map(s=>s.year))].sort((a,b)=>b-a);
-  const yrSel=document.getElementById('proj-yr-sel');
-  if(yrSel)yrSel.innerHTML='<option value="all">All seasons</option>'+years.map(y=>`<option value="${y}">${y}</option>`).join('');
+  [...projYrs].forEach(y=>{if(!years.includes(y))projYrs.delete(y);});
+  const chips=document.getElementById('proj-yr-chips');
+  if(chips)chips.innerHTML=`<button class="yr-chip${projYrs.size===0?' active':''}" onclick="projToggleYr('all')">All seasons</button>`
+    +years.map(y=>`<button class="yr-chip${projYrs.has(y)?' active':''}" onclick="projToggleYr(${y})">${y}</button>`).join('');
   const mgrs=[...new Set(DB.allStarters.filter(s=>s.projected!=null).map(s=>s.managerKey).filter(Boolean))].sort();
   const mgrSel=document.getElementById('proj-mgr-sel');
-  if(mgrSel)mgrSel.innerHTML='<option value="all">All managers</option>'+mgrs.map(m=>`<option value="${m}">${m}</option>`).join('');
+  if(mgrSel){
+    const keep=mgrSel.value||'all';
+    mgrSel.innerHTML='<option value="all">All managers</option>'+mgrs.map(m=>`<option value="${m}">${m}</option>`).join('');
+    mgrSel.value=mgrs.includes(keep)?keep:'all';
+  }
 }
 
 function renderProjections(){
   initProjectionFilters();
-  const yrF=document.getElementById('proj-yr-sel')?.value||'all';
   const mgrF=document.getElementById('proj-mgr-sel')?.value||'all';
   const posF=document.getElementById('proj-pos-sel')?.value||'all';
   const search=(document.getElementById('proj-search')?.value||'').toLowerCase();
   const sortF=document.getElementById('proj-sort-sel')?.value||'diff';
 
   let starters=DB.allStarters.filter(s=>s.projected!=null&&s.points!=null);
-  if(yrF!=='all')starters=starters.filter(s=>s.year==yrF);
+  if(projYrs.size)starters=starters.filter(s=>projYrs.has(s.year));
   if(mgrF!=='all')starters=starters.filter(s=>s.managerKey===mgrF);
 
-  renderLuckAnalysis(yrF,mgrF);
+  renderLuckAnalysis(projYrs,mgrF);
 
   const pAgg={};
   starters.forEach(s=>{
@@ -7700,11 +7705,11 @@ function renderProjections(){
   }).join('');
 }
 
-function renderLuckAnalysis(yrF,mgrF){
+function renderLuckAnalysis(yrSet,mgrF){
   const el=document.getElementById('luck-content');if(!el)return;
   const lucky=[],unlucky=[];
   DB.seasons.forEach(s=>{
-    if(yrF!=='all'&&s.year!=yrF)return;
+    if(yrSet.size&&!yrSet.has(s.year))return;
     const projBW=s.projByWeek||{};
     Object.entries(s.matchupsByWeek).forEach(([w,mus])=>{
       const byId={};mus.forEach(m=>{byId[m.matchup_id]=byId[m.matchup_id]||[];byId[m.matchup_id].push(m);});
